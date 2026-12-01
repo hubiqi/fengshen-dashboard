@@ -1,6 +1,13 @@
 {
  "versions": [
   {
+   "version": "58.3.82",
+   "entry": "v/58.3.82/assets/index-DpvE-AlK.js",
+   "css": "v/58.3.82/assets/index-SgcNJQPd.css",
+   "date": "2026-12-01",
+   "notes": "骑手维度：一条账单一行；账单数改为账单名称列（可排序/可筛选）"
+  },
+  {
    "version": "58.3.81",
    "entry": "v/58.3.81/assets/index-DpvE-AlK.js",
    "css": "v/58.3.81/assets/index-SgcNJQPd.css",
