@@ -705,6 +705,15 @@ body.noScroll{overflow:hidden}
 .hr-title{font-size:19px;font-weight:700}
 .hr-btns{display:flex;gap:6px}
 .hr-meta{margin:0 0 8px}
+
+/* ★ 2026-12-02：财务月份选择（默认本月 + 上一月快捷键） */
+.fin-monthbar{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.fin-mbtn{padding:6px 12px !important;min-height:34px !important;font-size:13px;
+  border-radius:9px;white-space:nowrap}
+.fin-minput{height:34px;padding:0 10px;font-size:13.5px;border-radius:9px;
+  border:1px solid var(--line);background:#fff;color:var(--fg);min-width:150px}
+.fin-minput:focus{outline:none;border-color:#1f6feb;box-shadow:0 0 0 3px rgba(31,111,235,.12)}
+@media (max-width:520px){.fin-minput{flex:1;min-width:0}}
 .hr-cards{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0 14px}
 .hr-card{background:var(--card,#161b22);border:1px solid var(--line,#30363d);border-radius:10px;
   padding:10px 11px}

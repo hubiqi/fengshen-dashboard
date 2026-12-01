@@ -3289,6 +3289,15 @@ $('btnHr').onclick = function () { hrOpen(); };
 $('btnFin').onclick = function () { finOpen(); };
 $('finClose').onclick = function () { finClose(); };
 $('finSync').onclick = function () { finSync(); };
+$('finPrevMonth').onclick = function () { finSetYm(ymShift(FIN.ym || ymNow(), -1), true); };
+$('finYm').onchange = function (e) {
+  if (!e.target.value) return;
+  finSetYm(e.target.value, true);
+};
+$('finYm').onclick = function (e) {
+  // 某些桌面浏览器点一下才弹出月份面板
+  try { if (e.target.showPicker) e.target.showPicker(); } catch (err) {}
+};
 $('finRule').onclick = function () { finRuleOpen(); };
 $('finRuleClose').onclick = function () { finRuleClose(); };
 $('btnSched').onclick = function () { schedOpen(); };
@@ -3995,10 +4004,30 @@ function hrRenderLeads(d) {
    前端点「导出」= POST /api/fin/sync 手动再抓一次。
    三个维度：整商 / 商圈片 / 骑手。
 ═══════════════════════════════════════════════════════════════════════════ */
-var FIN = {tab: 'agency', data: null, busy: false, kw: ''};
+var FIN = {tab: 'agency', data: null, busy: false, kw: '', ym: ''};
+
+/* ★ 2026-12-02（用户要求）：账单月份 —— 默认本月，可手动选，带「上一月」快捷键 */
+function ymNow() {
+  var d = new Date();
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+}
+function ymShift(ym, n) {
+  var p = String(ym || ymNow()).split('-');
+  var y = parseInt(p[0], 10), m = parseInt(p[1], 10) + n;
+  y += Math.floor((m - 1) / 12);
+  m = ((m - 1) % 12 + 12) % 12 + 1;
+  return y + '-' + ('0' + m).slice(-2);
+}
+function finSetYm(ym, reload) {
+  FIN.ym = ym || ymNow();
+  var el = $('finYm');
+  if (el && el.value !== FIN.ym) el.value = FIN.ym;
+  if (reload) { FIN.data = null; finLoad(); }
+}
 
 function finOpen() {
   $('finView').hidden = false;
+  if (!FIN.ym) finSetYm(ymNow(), false);   // 默认本月
   if (!FIN.data) finLoad(); else finRender();
 }
 function finClose() { $('finView').hidden = true; }
@@ -4019,7 +4048,8 @@ function finLoad() {
   if (FIN.busy) return;
   FIN.busy = true;
   $('finState').textContent = '加载中…';
-  api('/api/fin?acct=' + encodeURIComponent(ACCT || ''))
+  api('/api/fin?acct=' + encodeURIComponent(ACCT || '') +
+      (FIN.ym ? '&ym=' + encodeURIComponent(FIN.ym) : ''))
     .then(function (j) {
       FIN.busy = false;
       if (!j || j.ok === false) {
@@ -4847,9 +4877,10 @@ function schedRenderAttend(j, ms) {
 function finSync() {
   if (FIN.busy) return;
   FIN.busy = true;
-  $('finState').textContent = '已触发导出，正在从风神拉取账单（约 10~30 秒）…';
+  $('finState').textContent = '已触发导出' +
+    (FIN.ym ? '（' + FIN.ym + '）' : '') + '，正在从风神拉取账单（约 10~30 秒）…';
   api('/api/fin/sync', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({acct: ACCT || ''})})
+                        body: JSON.stringify({acct: ACCT || '', ym: FIN.ym || ''})})
     .then(function () {
       setTimeout(function () {
         FIN.busy = false;
@@ -4985,7 +5016,8 @@ function finRender() {
   if (!d.ym) {
     $('finMeta').textContent = '';
     $('finCards').innerHTML = '';
-    $('finBody').innerHTML = '<div class="empty">还没有账单数据，点右上角「导出」从风神拉一次</div>';
+    $('finBody').innerHTML = '<div class="empty">' +
+      esc((FIN.ym || '该月')) + ' 还没有账单数据，点右上角「导出」从风神拉一次</div>';
     return;
   }
   $('finMeta').innerHTML = '账单月份 <b>' + esc(d.ym) + '</b> · ' +

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>风神考核看板</title>
-<link rel="stylesheet" href="style.css?v=ed2a9df1a1f52a6a">
-<link rel="stylesheet" href="todo.css?v=ed2a9df1a1f52a6a">
+<link rel="stylesheet" href="style.css?v=0024f6754361a8f3">
+<link rel="stylesheet" href="todo.css?v=0024f6754361a8f3">
 </head>
 <body>
 
@@ -196,6 +196,11 @@
       <button id="finClose" class="hr-btn">关闭 ✕</button>
     </div>
   </div>
+  <!-- ★ 2026-12-02（用户要求）：账单月份可选，默认本月，带「上一月」快捷键 -->
+  <div class="fin-monthbar">
+    <button id="finPrevMonth" class="hr-btn fin-mbtn" title="切到上一个月">‹ 上一月</button>
+    <input type="month" id="finYm" class="fin-minput" aria-label="账单月份">
+  </div>
   <div id="finMeta" class="hint hr-meta"></div>
   <div id="finState" class="hint"></div>
   <div id="finCards" class="hr-cards"></div>
@@ -374,8 +379,8 @@
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=ed2a9df1a1f52a6a"></script>
-<script src="export_img.js?v=ed2a9df1a1f52a6a"></script>
-<script src="app.js?v=ed2a9df1a1f52a6a"></script>
+<script src="html2canvas.min.js?v=0024f6754361a8f3"></script>
+<script src="export_img.js?v=0024f6754361a8f3"></script>
+<script src="app.js?v=0024f6754361a8f3"></script>
 </body>
 </html>
