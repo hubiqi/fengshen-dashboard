@@ -1,6 +1,13 @@
 {
  "versions": [
   {
+   "version": "58.3.81",
+   "entry": "v/58.3.81/assets/index-DpvE-AlK.js",
+   "css": "v/58.3.81/assets/index-SgcNJQPd.css",
+   "date": "2026-12-01",
+   "notes": "财务页：维度列(账单类型/站点名称)换行显示全文，账单类型可排序+多选筛选"
+  },
+  {
    "version": "58.3.80",
    "entry": "v/58.3.80/assets/index-DpvE-AlK.js",
    "css": "v/58.3.80/assets/index-SgcNJQPd.css",
