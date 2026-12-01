@@ -1,6 +1,13 @@
 {
  "versions": [
   {
+   "version": "58.3.79",
+   "entry": "v/58.3.79/assets/index-DpvE-AlK.js",
+   "css": "v/58.3.79/assets/index-SgcNJQPd.css",
+   "date": "2026-12-01",
+   "notes": "财务页账单类型：维度列可排序、可筛选(单选/多选/全选)、类型名完整显示不截断"
+  },
+  {
    "version": "58.3.78",
    "entry": "v/58.3.78/assets/index-DpvE-AlK.js",
    "css": "v/58.3.78/assets/index-SgcNJQPd.css",
