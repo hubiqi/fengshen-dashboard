@@ -3289,15 +3289,22 @@ $('btnHr').onclick = function () { hrOpen(); };
 $('btnFin').onclick = function () { finOpen(); };
 $('finClose').onclick = function () { finClose(); };
 $('finSync').onclick = function () { finSync(); };
-$('finPrevMonth').onclick = function () { finSetYm(ymShift(FIN.ym || ymNow(), -1), true); };
-$('finYm').onchange = function (e) {
-  if (!e.target.value) return;
-  finSetYm(e.target.value, true);
-};
-$('finYm').onclick = function (e) {
-  // 某些桌面浏览器点一下才弹出月份面板
-  try { if (e.target.showPicker) e.target.showPicker(); } catch (err) {}
-};
+// ★ 元素可能不存在（旧 index.html 被缓存时）→ 必须判空，
+//   否则顶层抛错会把后面所有按钮绑定全打断。
+(function () {
+  var pm = $('finPrevMonth');
+  if (pm) pm.onclick = function () { finSetYm(ymShift(FIN.ym || ymNow(), -1), true); };
+  var ymIn = $('finYm');
+  if (!ymIn) return;
+  ymIn.onchange = function (e) {
+    if (!e.target.value) return;
+    finSetYm(e.target.value, true);
+  };
+  ymIn.onclick = function (e) {
+    // 某些桌面浏览器点一下才弹出月份面板
+    try { if (e.target.showPicker) e.target.showPicker(); } catch (err) {}
+  };
+})();
 $('finRule').onclick = function () { finRuleOpen(); };
 $('finRuleClose').onclick = function () { finRuleClose(); };
 $('btnSched').onclick = function () { schedOpen(); };
