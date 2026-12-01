@@ -4060,7 +4060,15 @@ function finLoad() {
     .then(function (j) {
       FIN.busy = false;
       if (!j || j.ok === false) {
-        $('finState').textContent = j && j.error ? j.error : '加载失败';
+        // ★ 2026-12-02：切到没有数据的月份时，把旧表格清掉再提示，
+        //   否则会以为「11 月的人怎么跑到 10 月了」
+        FIN.data = null;
+        $('finState').textContent = '';
+        $('finMeta').textContent = '';
+        $('finCards').innerHTML = '';
+        $('finBody').innerHTML = '<div class="empty">' + esc(FIN.ym || '该月') +
+          ' 还没有账单数据' + (j && j.error ? '（' + esc(j.error) + '）' : '') +
+          '，点右上角「导出」从风神拉一次</div>';
         return;
       }
       FIN.data = j;
