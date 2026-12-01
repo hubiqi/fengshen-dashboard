@@ -2741,6 +2741,76 @@ function fmtDur(s) {
   return m + ' 分 ' + (s % 60) + ' 秒';
 }
 
+/* ★ 2026-11-28（用户要求）：导出用六段进程，独立于上面的水位条。
+   两个通道来自后端不同的字典（progress / export），互不覆盖，
+   只是画在同一个框里。 */
+function renderExport(pe) {
+  var box = $('sbSteps');
+  if (!box) return;
+  pe = pe || {};
+  var STEPS = [['req', '请求数据'], ['gen', '生成数据'], ['wait', '等待下载链接'],
+               ['dl', '下载文件'], ['parse', '解析入库'], ['done', '完成']];
+  // 没有导出任务、也没有历史结果 → 整块隐藏
+  if (!pe.started && !pe.finished) {
+    box.hidden = true; box.innerHTML = ''; return;
+  }
+  // ★ 跑完后保留一会儿让人看到结果，10 分钟后自动收起，免得一直占着框
+  if (!pe.running && pe.finished && (Date.now() / 1000 - pe.finished) > 600) {
+    box.hidden = true; box.innerHTML = ''; return;
+  }
+  box.hidden = false;
+
+  var running = !!pe.running;
+  var curIdx = 0;
+  for (var i = 0; i < STEPS.length; i++) {
+    if (STEPS[i][0] === pe.step) { curIdx = i; break; }
+  }
+  var lab = STEPS[curIdx][1];
+  var curTxt = String(pe.current || '').trim();
+  var stage;
+  if (pe.error && !running) {
+    stage = '导出失败 · ' + (curTxt || lab);
+  } else if (!running && pe.step === 'done') {
+    stage = '导出完成';
+  } else if (!curTxt) {
+    stage = lab;
+  } else {
+    // current 常常已含环节名，按字符重合率去重，避免「解析入库 · 解析入库」
+    var same = 0;
+    for (var ci = 0; ci < lab.length; ci++) {
+      if (curTxt.indexOf(lab.charAt(ci)) >= 0) same++;
+    }
+    stage = (same / lab.length >= 0.6) ? curTxt : (lab + ' · ' + curTxt);
+  }
+  var pct = Number(pe.percent || 0);
+  if (!running && !pe.error) pct = 100;
+
+  var h = '<div class="sb-exp-top">' +
+          '<span class="sb-exp-dot' + (running ? ' on' : '') + '"></span>' +
+          '<span class="sb-exp-stage">导出：' + esc(stage) + '</span>' +
+          '<span class="sb-exp-pct">' + (pe.error && !running ? '失败'
+            : Math.max(0, Math.min(100, pct)).toFixed(0) + '%') + '</span></div>' +
+          '<div class="sb-track sb-exp-track"><div class="sb-fill sb-exp-fill" style="width:' +
+          Math.max(0, Math.min(100, pct)) + '%"></div></div><div class="sb-steps">';
+  // ★ 2026-12-01（用户要求）：没在拉取任务时，六段【全部灰色】——
+  //   原来非运行态也会把第 1 步画成绿色（curIdx=0 → done），看起来像还在请求。
+  //   只有 running 时才区分「已完成 / 当前环节」；出错时当前环节标红。
+  for (var sj = 0; sj < STEPS.length; sj++) {
+    var cls = 'sb-step';
+    if (running) {
+      if (sj < curIdx) cls += ' done';
+      else if (sj === curIdx) cls += ' cur';
+    } else if (pe.error && sj === curIdx) {
+      cls += ' err';
+    }
+    h += '<span class="' + cls + '"><span class="n">' + (sj + 1) + '</span>' +
+         STEPS[sj][1] + '</span>';
+  }
+  h += '</div>';
+  if (pe.error) h += '<div class="sb-exp-meta">⚠ ' + esc(pe.error) + '</div>';
+  box.innerHTML = h;
+}
+
 function renderSync(p) {
   var bar = $('syncBar'); if (!bar) return;
   p = p || {};
@@ -2764,50 +2834,9 @@ function renderSync(p) {
       { hour: '2-digit', minute: '2-digit' }) : '';
   }
   var stage = p.stage || (running ? '同步中…' : (p.error ? '同步失败' : '已完成'));
-  // ★ 2026-11-28（用户要求）：按环节显示，不再是一句笼统的 stage。
-  //   做表格导出时 step 才有值；运单增量通道没有 step，退回原逻辑。
-  var STEPS = [['req', '请求数据'], ['gen', '生成数据'], ['wait', '等待下载链接'],
-               ['dl', '下载文件'], ['parse', '解析入库'], ['done', '完成']];
-  if (p.step) {
-    var curIdx = 0;
-    for (var si = 0; si < STEPS.length; si++) {
-      if (STEPS[si][0] === p.step) { curIdx = si; break; }
-    }
-    // ★ 2026-11-28：current 里往往已经含环节名（"等待生成下载链接…"），
-    //   和 label（"等待下载链接"）高度重叠，直接拼会重复。按字符重合率判断：
-    //   重合度高就只显示 current（它更具体），否则「label · current」。
-    var lab = STEPS[curIdx][1];
-    var curTxt = String(p.current || '').trim();
-    if (p.error && !running) {
-      stage = '失败 · ' + (curTxt || lab);
-    } else if (!curTxt) {
-      stage = lab;
-    } else {
-      var same = 0;
-      for (var ci = 0; ci < lab.length; ci++) {
-        if (curTxt.indexOf(lab.charAt(ci)) >= 0) same++;
-      }
-      stage = (same / lab.length >= 0.6) ? curTxt : (lab + ' · ' + curTxt);
-    }
-  }
-  // 步骤条
-  var sbS = $('sbSteps');
-  if (sbS) {
-    if (!p.step) {
-      sbS.innerHTML = '';           // 运单增量通道不显示六步
-    } else {
-      var sh = '';
-      for (var sj = 0; sj < STEPS.length; sj++) {
-        var cls = 'sb-step';
-        if (p.error && !running && sj === curIdx) cls += ' err';
-        else if (sj < curIdx) cls += ' done';
-        else if (sj === curIdx) cls += (running ? ' cur' : (p.error ? '' : ' done'));
-        sh += '<span class="' + cls + '"><span class="n">' + (sj + 1) + '</span>' +
-              STEPS[sj][1] + '</span>';
-      }
-      sbS.innerHTML = sh;
-    }
-  }
+  // ★ 2026-11-28（用户要求）：主条只显示【水位增量】的原始视图
+  //   （stage + 页数 + 水位），六段进程挪到下面独立的导出块。
+  //   两条通道数据完全分开（后端 progress / export），互不覆盖。
   if (!running && !p.error && p.finished) {
     stage = '已是最新 · ' + new Date(p.finished * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   }
@@ -2850,6 +2879,8 @@ function syncTick() {
   api('/api/progress').then(function (j) {
     var p = (j && j.progress) || {};
     renderSync(p);
+    // ★ 2026-11-28：导出进度走独立通道，画在同一框的下半部分
+    renderExport((j && j.export) || {});
     // ★ 显示「没拉成功的日期」—— 用户要求能看见哪几天缺了。
     //   后端会在下一轮定时任务里自动补更新（连续 3 次失败才标记）。
     renderPending((j && j.pending) || []);

@@ -118,6 +118,21 @@ td.sc{font-size:11px;color:var(--sub)}
  * 左边：完单（固定）+ 当前选中维度的值
  * 右边：该对象在此维度上的逐日趋势迷你图
  * 展开（.open）时隐藏，让位给完整六格指标。 */
+/* ★ 2026-11-28：导出进度块 —— 与水位条独立（各自的数据、各自的条）。
+   同框显示，互不干扰。 */
+.sb-exp-top{display:flex;align-items:center;gap:6px;margin-top:10px;
+  padding-top:9px;border-top:1px dashed var(--line)}
+.sb-exp-dot{width:7px;height:7px;border-radius:50%;background:#c7cdd6;flex:none}
+.sb-exp-dot.on{background:#1f6feb;box-shadow:0 0 0 3px rgba(31,111,235,.14);
+  animation:sbPulse 1.6s ease-in-out infinite}
+@keyframes sbPulse{0%,100%{opacity:1}50%{opacity:.45}}
+.sb-exp-stage{flex:1;min-width:0;font-size:11.5px;color:#475467;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-exp-pct{font-size:12px;font-weight:700;color:#1f6feb;flex:none}
+.sb-exp-track{height:5px;margin-top:5px}
+.sb-exp-fill{background:#1f6feb}
+.sb-exp-meta{font-size:10.5px;color:#c0392b;margin-top:4px}
+
 /* ★ 2026-11-28：拉取进度的六环节条
    已完成=灰底对勾／当前=蓝色高亮／未到=浅灰。小屏自动换行。 */
 .sb-steps{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
