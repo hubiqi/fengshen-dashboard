@@ -49,6 +49,30 @@ function $ (id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
 function q(s) { return encodeURIComponent(s == null ? '' : s); }
 
+/* ★ 2026-12-02（用户要求）：整屏视图要真正"独立弹窗" ——
+   原来只 overflow:hidden，手机上滚到底继续划，滚动会穿透到后面的主页，
+   背景跟着滚、露出主页内容。这里统一锁 body（iOS 必须 position:fixed 才彻底），
+   用引用计数支持嵌套（如财务 → 扣款方案）。 */
+var _BODY_LOCK = 0, _BODY_Y = 0;
+function lockBody() {
+  if (_BODY_LOCK++ > 0) return;
+  _BODY_Y = window.scrollY || window.pageYOffset || 0;
+  document.body.style.top = (-_BODY_Y) + 'px';
+  document.body.classList.add('noScroll');
+}
+function unlockBody() {
+  if (_BODY_LOCK === 0) return;
+  if (--_BODY_LOCK > 0) return;
+  document.body.classList.remove('noScroll');
+  document.body.style.top = '';
+  window.scrollTo(0, _BODY_Y);
+}
+function resetBodyLock() {
+  _BODY_LOCK = 0;
+  document.body.classList.remove('noScroll');
+  document.body.style.top = '';
+}
+
 function api(path, opt) {
   opt = opt || {};
   var sep = path.indexOf('?') >= 0 ? '&' : '?';
@@ -154,7 +178,7 @@ function resetForAccount() {
   ['cfgModal', 'abnModal', 'capModal', 'trendBox'].forEach(function (id) {
     var el = document.getElementById(id); if (el) el.hidden = true;
   });
-  try { document.body.classList.remove('noScroll'); } catch (e) {}
+  try { resetBodyLock(); } catch (e) {}
   // 页面上的表格先清空，避免"旧数据一闪而过"
   ['sbChart', 'sbTable', 'finTable', 'finBody', 'groupWrap'].forEach(function (id) {
     var el = document.getElementById(id);
@@ -171,7 +195,7 @@ function showLogin(needSetup) {
     var el = document.getElementById(id);
     if (el) el.hidden = true;
   });
-  try { document.body.classList.remove('noScroll'); } catch (e) {}
+  try { resetBodyLock(); } catch (e) {}
   try { window.__toLogin = 0; } catch (e) {}
   $('appView').hidden = true;
   $('loginView').hidden = false;
@@ -2026,13 +2050,12 @@ function openTrend(label) {
 function toggleTrendFull(box) {
   if (box.classList.contains('full')) {
     box.classList.remove('full');
-    document.body.classList.remove('noScroll');
-    window.scrollTo(0, window.__trendScrollY || 0);
+    unlockBody();
     return;
   }
   window.__trendScrollY = window.scrollY || 0;
   box.classList.add('full');
-  document.body.classList.add('noScroll');
+  lockBody();
 }
 
 /* ★ 导出趋势图为 PNG，表头带【表格结算】（用户 2026-10-07：
@@ -2131,7 +2154,7 @@ function closeTrend() {
     b.classList.remove('full');
     window.scrollTo(0, window.__trendScrollY || 0);
   }
-  document.body.classList.remove('noScroll');     // 幂等，非全屏时也无害
+  unlockBody();                                   // 幂等，非全屏时也无害
   b.hidden = true;
 }
 
@@ -3696,9 +3719,10 @@ var HR_STATUS = {'1': '在职', '2': '已离职', '3': '待入职', '4': '已拒
 
 function hrOpen() {
   $('hrView').hidden = false;
+  lockBody();
   if (!HR.data) hrLoad(); else hrRender();
 }
-function hrClose() { $('hrView').hidden = true; }
+function hrClose() { $('hrView').hidden = true; unlockBody(); }
 
 function hrNum(v, d) {
   if (v == null || v === '' || isNaN(v)) return '—';
@@ -4034,10 +4058,11 @@ function finSetYm(ym, reload) {
 
 function finOpen() {
   $('finView').hidden = false;
+  lockBody();
   if (!FIN.ym) finSetYm(ymNow(), false);   // 默认本月
   if (!FIN.data) finLoad(); else finRender();
 }
-function finClose() { $('finView').hidden = true; }
+function finClose() { $('finView').hidden = true; unlockBody(); }
 
 function finMoney(v) {
   if (v == null || isNaN(v)) return '—';
@@ -4091,7 +4116,7 @@ var FRULE = {tiers: [], vios: [], districts: [], loaded: false, busy: false};
 
 function finRuleOpen() {
   $('finRuleView').hidden = false;
-  document.body.classList.add('noScroll');
+  lockBody();
   // 事件委托：卡片是动态渲染的，绑在容器上一次即可（幂等）
   $('finRuleForm').onclick = function (ev) {
     var t = ev.target;
@@ -4107,7 +4132,7 @@ function finRuleOpen() {
 
 function finRuleClose() {
   $('finRuleView').hidden = true;
-  document.body.classList.remove('noScroll');
+  unlockBody();
 }
 
 function finRuleLoad() {
@@ -4280,7 +4305,7 @@ var FPLAN = {plans: [], ym: '', busy: false, sel: {}, loaded: false, open: {}};
 
 function finPlanOpen() {
   $('finPlanView').hidden = false;
-  document.body.classList.add('noScroll');
+  lockBody();
   if (!FIN.data || !FIN.data.ym) {
     $('finPlanMeta').textContent = '加载财务数据…';
     api('/api/fin?acct=' + encodeURIComponent(ACCT || '')).then(function (d) {
@@ -4325,7 +4350,7 @@ function finPlanOpen() {
 
 function finPlanClose() {
   $('finPlanView').hidden = true;
-  document.body.classList.remove('noScroll');
+  unlockBody();
 }
 
 function finPlanLoad() {
@@ -4680,7 +4705,7 @@ var SCHED = { tab: 'matrix', date: '', level: 'district', busy: false, data: nul
 
 function schedOpen() {
   $('schedView').hidden = false;
-  document.body.classList.add('noScroll');
+  lockBody();
   if (!SCHED.date) {
     var t = new Date();
     SCHED.date = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' +
@@ -4692,7 +4717,7 @@ function schedOpen() {
 
 function schedClose() {
   $('schedView').hidden = true;
-  document.body.classList.remove('noScroll');
+  unlockBody();
 }
 
 function schedLoad() {

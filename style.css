@@ -696,7 +696,13 @@ td.sc{font-size:11px;color:var(--sub)}
   margin:0;border-radius:0;overflow:auto;padding:8px}
 #trendBox.full .tr-scroll{overflow:auto !important;max-height:calc(100vh - 60px)}
 #trendBox.full svg{max-height:calc(100vh - 110px);height:auto}
-body.noScroll{overflow:hidden}
+/* ★ 2026-12-02：整屏视图必须【真正独立】——
+   原来只 overflow:hidden，iOS/安卓上滚动会"穿透"到后面的主页：
+   手指划到底继续划，背景就跟着滚，露出主页内容。
+   这里改成：锁 body（iOS 用 position:fixed 才彻底）+ 视图自己 contain 滚动链。 */
+body.noScroll{overflow:hidden;position:fixed;width:100%;left:0;right:0}
+.hr-view{overscroll-behavior:contain;height:100dvh}
+@supports not (height:100dvh){.hr-view{height:100vh}}
 
 /* ═══ 骑手管理（整屏覆盖） ═══════════════════════════════════════════════ */
 .hr-view{position:fixed;inset:0;z-index:60;background:var(--bg,#0d1117);overflow-y:auto;
