@@ -4724,15 +4724,13 @@ function schedLoad() {
   if (SCHED.busy) return;
   SCHED.busy = true;
   var t0 = Date.now();
-  // ★ 2026-11-05：出勤达成也用排班矩阵的数据（团队×时段），只是呈现侧重不同
-  var _ty = (SCHED.tab === 'attend') ? 'matrix' : SCHED.tab;
+  // ★ 2026-12-02：出勤达成已是独立数据源（出勤统计明细导出），不再借用矩阵
+  var _ty = SCHED.tab;
   var uq = '/api/schedule?type=' + _ty + '&date=' + encodeURIComponent(SCHED.date) +
       '&acct=' + encodeURIComponent(ACCT || '');
   if (SCHED.tab === 'matrix' || SCHED.tab === 'attend') uq += '&level=' + SCHED.level;
-  // ★ 2026-11-06：出勤达成用【真实有效出勤】（UB 考核的第 11 列），
-  //   而不是排班明细的 effectiveType。
-  // ★ 2026-11-06：出勤达成和排班详情都走 UB 考核口径（一次全公司，不用逐站）
-  if (SCHED.tab === 'attend' || SCHED.tab === 'detail') uq += '&real=1';
+  // ★ 2026-11-06：排班详情走 UB 考核口径（一次全公司，不用逐站）
+  if (SCHED.tab === 'detail') uq += '&real=1';
   // ★ 2026-11-06（用户要求）：默认只读服务器缓存；只有点 ↻ 才重新拉平台
   if (SCHED.force) uq += '&refresh=1';
   var _ms = SCHED.force ? '正在从平台重新拉取…（可能要 1~2 分钟）' : '加载中（读缓存，通常 1 秒）…';
@@ -4904,12 +4902,71 @@ function schedRenderMatrix(j, ms, mode) {
   });
 }
 
+/* 出勤达成的一格：达成率 + 达成人数/应排人数 */
+function schedAttendCell(c) {
+  if (!c) return '<td class="mx-c"><div class="mx-g mx-gray">—</div></td>';
+  var has = (c.rate !== null && c.rate !== undefined);
+  var rc = !has ? 'mx-gray' : (c.rate >= 95 ? 'mx-up' : (c.rate >= 85 ? 'mx-mid' : 'mx-down'));
+  var rt = has ? (c.rate.toFixed(1) + '%') : '—';
+  var frac = (c.done || 0) + '/' + (c.plan || 0);
+  return '<td class="mx-c">' +
+    '<div class="mx-r ' + rc + '" style="font-size:15px">' + rt + '</div>' +
+    '<div class="mx-f">' + frac + '</div></td>';
+}
+
 function schedRenderAttend(j, ms) {
-  // ★ 2026-11-05（用户要求，参照 App 的「出勤达成」页）：
-  //   改成和排班查询同样的矩阵：团队名称 × 时段，每格 = 达成率 + 实排÷应排。
-  //   ⚠ 现在的「实」是【已排班人数】，不是真实上线的出勤 ——
-  //     真实出勤要走考勤导出（exportAttendance），后续再接。
-  return schedRenderMatrix(j, ms, 'attend');
+  // ★★ 2026-12-02（用户要求，按平台接口文档 §6.8）：
+  //   出勤达成改成【云控考勤统计日表】：应排 = 该时段「排班」人数，
+  //   实到 = 其中「达成」人数，达成率 = 实到 ÷ 应排。
+  //   原来复用排班矩阵（listScheduleStatistics 的已排班人数 + UB 考核），
+  //   平台当天/未来的 predictNum 恒为 0 → 默认打开今天就整片空白。
+  var cols = j.cols || [];
+  var rows = j.rows || [];
+  var tot = j.total || null;
+  if (!rows.length) {
+    var em = (j.errors && j.errors[0]) || '这一天没有出勤统计（当天数据要 T+1 才完整）';
+    $('schedBody').innerHTML = '<div class="empty">' + esc(em) + '</div>';
+    return;
+  }
+
+  var head = '<tr><th class="mx-n">' + (SCHED.level === 'site' ? '站点' : '团队名称') + '</th>' +
+    cols.map(function (c) { return '<th>' + esc(c.name) + '</th>'; }).join('') + '</tr>';
+  var body = rows.map(function (r) {
+    return '<tr><td class="mx-n">' + esc(r.name) + '</td>' +
+      (r.cells || []).map(schedAttendCell).join('') + '</tr>';
+  }).join('');
+  if (tot) {
+    body += '<tr class="mx-tot"><td class="mx-n">总计</td>' +
+      (tot.cells || cols.map(function (c, i) {
+        return null;
+      })).map(schedAttendCell).join('') + '</tr>';
+  }
+
+  var lvlBtn = '<div class="sched-lvl">' +
+    '<button data-lv="site" class="' + (SCHED.level === 'site' ? 'on' : '') + '">站点</button>' +
+    '<button data-lv="district" class="' + (SCHED.level === 'district' ? 'on' : '') + '">商圈片</button>' +
+    '</div>';
+
+  var tip = '<div class="sched-tip">' +
+    '<div class="hint">' + esc(j.date) + ' · 每格：<b>达成率</b> / 达成人数 ÷ 应排人数' +
+    '（' + (ms / 1000).toFixed(1) + 's）</div>' +
+    '<div class="hint" style="margin-top:2px">数据来自平台「出勤统计明细」（云控考勤统计日表）；' +
+    '当天数据 T+1 才完整，默认显示昨天。点 ↻ 可重新拉取。</div>' +
+    (j.errors && j.errors.length
+      ? '<div class="hint" style="color:#b3372c">' + esc(j.errors[0]) + '</div>' : '') +
+    '</div>';
+
+  $('schedBody').innerHTML = lvlBtn + tip +
+    '<div class="mx-wrap"><table class="mx-tbl"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
+
+  Array.prototype.forEach.call($('schedBody').querySelectorAll('.sched-lvl button'), function (b) {
+    b.onclick = function () {
+      var v = b.getAttribute('data-lv');
+      if (v === SCHED.level) return;
+      SCHED.level = v;
+      schedLoad();
+    };
+  });
 }
 
 
