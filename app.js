@@ -300,12 +300,41 @@ function computeRange() {
  * ★ 2026-11-26 用户要求：「骑手趋势图不管是否选择单日，都要映射下面的趋势图表」。
  *   原来迷你图直接用 S.from~S.to，单日时就只有一个点，等于没有图。
  *   大趋势图一直是「整月」口径，这里跟它对齐，两处不再各算各的。 */
+/* ★★ 2026-12-04（用户要求）：趋势图的时间跨度可选 —— 近七天 / 本月 / 近30天，
+   默认【近30天】，且对【所有维度】生效（单量/人效/得分/准时率/妥投率/不满意/复合）。 */
+var TSPAN = '30d';
+try { var _tspan = localStorage.getItem('fs_tspan'); if (_tspan) TSPAN = _tspan; } catch (e) {}
+
+function dadd(base, n) {
+  var d = new Date((base || today()) + 'T00:00:00');
+  d.setDate(d.getDate() + n);
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
+    ('0' + d.getDate()).slice(-2);
+}
+
 function trendRange() {
   var r = computeRange();
-  var to = r[1];
-  var from = (S.quick === 'range') ? r[0] : (r[0].slice(0, 7) + '-01');
-  if (from > to) from = to;          // 防御：起始晚于结束
+  var to = r[1] || today();
+  var from;
+  if (TSPAN === '7d') from = dadd(to, -6);
+  else if (TSPAN === 'month') from = to.slice(0, 7) + '-01';
+  else from = dadd(to, -29);                 // 默认：近 30 天（含当天）
+  if (from > to) from = to;
   return [from, to];
+}
+
+/* 切换趋势时间跨度：同时刷新大趋势图（若开着）和所有行的迷你趋势图 */
+function setTrendSpan(s) {
+  if (!s || TSPAN === s) return;
+  TSPAN = s;
+  try { localStorage.setItem('fs_tspan', s); } catch (e) {}
+  TREND.points = null;
+  TREND.key = null;
+  DIM.series = {};
+  DIM.sig = '';
+  var box = trendBox();
+  if (TREND.label && box && !box.hidden) openTrend(TREND.label);
+  loadDimSeries(true);
 }
 
 /* ── 指标卡 ───────────────────────────────────────────────────────── */
@@ -2010,7 +2039,8 @@ function openTrend(label) {
   var lv = S.level, key = S.key || '';
   var r = computeRange();
   var ym = r[0].slice(0, 7);
-  var to = r[1];
+  // ★ 2026-12-04：终点跟 trendRange 走（近七天/本月/近30天），两处口径统一
+  var to = trendRange()[1];
   var last = (r[0] > to ? r[0] : to);
   // ★★ 趋势图的取数区间（用户 2026-10-07）：
   //   · 区间模式：跟随【你选的区间】起止 —— 否则选「9/1~10/7」这种跨月区间时，
@@ -2432,6 +2462,11 @@ function drawTrend(label) {
   if (!availW) availW = 360;
   var crowded = pts.length > 7 && needW > availW;
   var head = '<div class="tr-head"><b>' + esc(label) + '</b>' +
+    '<span class="tr-span">' +
+      '<button data-span="7d" class="' + (TSPAN === '7d' ? 'on' : '') + '">近七天</button>' +
+      '<button data-span="month" class="' + (TSPAN === 'month' ? 'on' : '') + '">本月</button>' +
+      '<button data-span="30d" class="' + (TSPAN === '30d' ? 'on' : '') + '">近30天</button>' +
+    '</span>' +
     '<span class="hint">' + pts.length + ' 天 · ' + pts[0].date + ' ~ ' + pts[pts.length - 1].date +
     (crowded ? '　·　可左右滑动' : '') + '</span>' +
     '<button class="mini tr-act" data-trfull title="全屏">⛶</button>' +
@@ -2471,7 +2506,13 @@ function drawTrend(label) {
     e.stopPropagation();
     exportTrendImage(box, label, W, H, pad, pts, m);
   };
-  box.querySelector('.tr-close').onclick = function (e) { e.stopPropagation(); closeTrend(); };
+  // ★ 2026-12-04：三档时间跨度切换（近七天 / 本月 / 近30天），对全部维度生效
+  Array.prototype.forEach.call(box.querySelectorAll('.tr-span button'), function (b) {
+    b.onclick = function (e) {
+      e.stopPropagation();
+      setTrendSpan(b.getAttribute('data-span'));
+    };
+  });
 }
 /* ── 取数：卡片 + 明细列表 ────────────────────────────────────────
  * ★ 这两个函数（loadAll / loadCards）曾被我用 Python 切片替换时误删过，
