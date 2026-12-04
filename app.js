@@ -1985,6 +1985,10 @@ var _btrRaf = 0;
  *   现在按视口懒绘制：滚动时再补画，滚动事件用 rAF 节流。 */
 function mountBigTrends() {
   if (_btrRaf) return;
+  // ★ 2026-12-05：没有展开的行就直接返回。下面遍历时每个元素都要
+  //   offsetParent / getBoundingClientRect，249 行会触发 249 次强制同步布局，
+  //   收起状态（绝大多数时候）根本不需要。
+  if (!document.querySelector('.item.open')) return;
   _btrRaf = requestAnimationFrame(function () {
     _btrRaf = 0;
     var vh = window.innerHeight || 800;
@@ -2077,15 +2081,22 @@ function miniSvg(id) {
   // 每个数据点都画小圆点 + <title>，手机长按/电脑悬浮就能看到当天数值
   // ★ 2026-11-26：点数多时自动缩小圆点 —— 单日模式现在也画整月（26 个点），
   //   固定 r=1.5 会挤成一条实心线，看不出"每天一个点"。
+  // ★★ 2026-12-05（用户「前端显示很慢」）：
+  //   30 天 × 249 行，如果逐点画 <circle> + <title>，就是 1.5 万个 SVG 节点，
+  //   Safari 光解析和布局就要好几秒 —— 这是首屏卡的主因。
+  //   现在点数 > 10 时【只画折线】（1 个 polyline），中间不再逐点画圆；
+  //   点数少（≤10）才保留每点圆点与悬浮数值，那时节点量很小。
   var rr = n > 20 ? 1.0 : (n > 12 ? 1.2 : 1.5);
-  vals.forEach(function (v, i) {
-    if (v == null) return;
-    var cx = X(i), cy = Y(v);
-    out.push('<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) +
-      '" r="' + rr + '" fill="#fff" stroke="#1f6feb" stroke-width="1" ' +
-      'vector-effect="non-scaling-stroke">' +
-      '<title>' + esc(dates[i]) + '  ' + dimFmt(v, dd.fmt) + '</title></circle>');
-  });
+  if (n <= 10) {
+    vals.forEach(function (v, i) {
+      if (v == null) return;
+      var cx = X(i), cy = Y(v);
+      out.push('<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) +
+        '" r="' + rr + '" fill="#fff" stroke="#1f6feb" stroke-width="1" ' +
+        'vector-effect="non-scaling-stroke">' +
+        '<title>' + esc(dates[i]) + '  ' + dimFmt(v, dd.fmt) + '</title></circle>');
+    });
+  }
   // 末点高亮
   for (var i = vals.length - 1; i >= 0; i--) {
     if (vals[i] != null) {
