@@ -203,6 +203,18 @@ td.sc{font-size:11px;color:var(--sub)}
 .item .dimvals .dv b{font-size:13px;font-weight:700;color:var(--fg);margin-left:2px}
 .item .dimvals .dv.act b{color:var(--blue)}
 .item .mini{flex:1 1 auto;min-width:0;height:30px;display:block;overflow:visible}
+/* ★ 2026-12-04（用户「电脑版明细趋势图的高度可以弄高一点可以看清楚」）：
+ *   宽屏下这个 svg 会被 flex 拉成整行宽（900px+），而高度只有 30px，
+ *   曲线被压成一条近乎水平的细线，起伏看不出来。
+ *   高度按视口分档放大；preserveAspectRatio="none" 会等比拉伸，
+ *   所以线宽/留白跟着放大，不用改绘制代码。 */
+@media (min-width:700px){
+  .item .mini{height:54px}
+  .item .dimrow{margin-top:5px}
+}
+@media (min-width:1100px){
+  .item .mini{height:68px}
+}
 /* ★ 六格指标（row2）默认收起：不收起的话「完单」会和维度行重复一遍。
    点开这一行才显示完整指标。
    ★ 2026-12-04：行内六格已整体删除（用户「只要趋势图」），

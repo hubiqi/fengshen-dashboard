@@ -1924,9 +1924,15 @@ function bigTrendInner(id, w) {
     o[m.f] = (x.val == null ? null : Number(x.val));
     return o;
   });
+  // ★ 2026-12-04：宽屏把展开区的大图也放大一点（原来固定 180，桌面上偏矮）
+  var bh = 180;
+  try {
+    var vw = window.innerWidth || 0;
+    bh = vw >= 1100 ? 260 : (vw >= 700 ? 220 : 180);
+  } catch (e) {}
   // ★ buildTrendSvg 内部会再 -2（给滚动条留位），这里补回来，
   //   保证 SVG 宽度 == 容器可用宽度，右侧不留缝。
-  var built = buildTrendSvg(pts, m, { width: Math.max(240, w) + 2, height: 180 });
+  var built = buildTrendSvg(pts, m, { width: Math.max(240, w) + 2, height: bh });
   if (!built) return '<div class="bt-empty">该维度暂无数据</div>';
   var tr = trendRange();
   return '<div class="bt-head"><b>' + esc(m.label) + '</b>' +
@@ -1994,7 +2000,14 @@ function miniSvg(id) {
   var has = vals.filter(function (v) { return v != null; });
   if (!has.length) return '<div class="mini"><span class="mini-empty">该维度无数据</span></div>';
 
-  var W = 130, H = 30, pad = 3;
+  // ★ 2026-12-04（用户「电脑版明细趋势图的高度可以弄高一点可以看清楚」）：
+  //   宽屏下这个 svg 会被拉成整行宽（900px+），原来 viewBox 固定 130×30，
+  //   等于水平放大 7 倍、垂直不动 —— 曲线被压成一条平线，圆点也被拉扁。
+  //   现在按视口放大绘制坐标系（380×54），配合 CSS 的 54/68px 高度，
+  //   缩放比接近 1，起伏和点型都正常。
+  var _wide = 0;
+  try { _wide = window.innerWidth || 0; } catch (e) {}
+  var W = _wide >= 700 ? 380 : 130, H = _wide >= 700 ? 54 : 30, pad = _wide >= 700 ? 5 : 3;
   var lo = Math.min.apply(null, has), hi = Math.max.apply(null, has);
   if (hi - lo < 1e-9) { lo = lo - Math.abs(lo || 1) * 0.05; hi = hi + Math.abs(hi || 1) * 0.05; }
   var n = vals.length;
@@ -2020,6 +2033,7 @@ function miniSvg(id) {
       return;
     }
     out.push('<polyline fill="none" stroke="#1f6feb" stroke-width="1.4" ' +
+      'vector-effect="non-scaling-stroke" ' +
       'stroke-linejoin="round" stroke-linecap="round" points="' +
       seg.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '"/>');
   });
@@ -2031,7 +2045,8 @@ function miniSvg(id) {
     if (v == null) return;
     var cx = X(i), cy = Y(v);
     out.push('<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) +
-      '" r="' + rr + '" fill="#fff" stroke="#1f6feb" stroke-width="1">' +
+      '" r="' + rr + '" fill="#fff" stroke="#1f6feb" stroke-width="1" ' +
+      'vector-effect="non-scaling-stroke">' +
       '<title>' + esc(dates[i]) + '  ' + dimFmt(v, dd.fmt) + '</title></circle>');
   });
   // 末点高亮
