@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>风神考核看板</title>
-<link rel="stylesheet" href="style.css?v=96566dd896eecf82">
-<link rel="stylesheet" href="todo.css?v=96566dd896eecf82">
+<link rel="stylesheet" href="style.css?v=2e9855438b40585f">
+<link rel="stylesheet" href="todo.css?v=2e9855438b40585f">
 </head>
 <body>
 
@@ -93,6 +93,10 @@
 </section>
 
 <main>
+  <!-- ★ 2026-12-05（按苹果产品标准改进）：进来先看到「哪里不对」，而不是一堆控件。
+       这一条只在有异常时出现，无异常时完全隐形，不占位置。 -->
+  <div id="insight" class="insight" hidden></div>
+
   <!-- ★ 明细列表放【最顶部】：用户进来第一眼就要看「哪个站点/商圈片有问题」，
        原先排在指标卡之后，得先滚过卡片才能判断。 -->
   <section class="panel" id="listPanel">
@@ -392,8 +396,8 @@
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=96566dd896eecf82"></script>
-<script src="export_img.js?v=96566dd896eecf82"></script>
-<script src="app.js?v=96566dd896eecf82"></script>
+<script src="html2canvas.min.js?v=2e9855438b40585f"></script>
+<script src="export_img.js?v=2e9855438b40585f"></script>
+<script src="app.js?v=2e9855438b40585f"></script>
 </body>
 </html>

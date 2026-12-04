@@ -39,6 +39,32 @@ h3{font-size:15px;margin:0 0 12px}
   line-height:1.5;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.14)}
 .hero-gaps:active{transform:scale(.97)}
 .hero-gaps.pulling{background:#f0a020}
+
+/* ══ 2026-12-05 · 按 Apple 产品标准的几处改进 ══════════════════════
+   1) 异常提示条：进来先看到「哪里不对」，无异常时完全隐形
+   2) 触控反馈：所有可点元素按下去 60ms 内要有变化（感知速度比真实速度重要）
+   3) 数字对齐：tabular-nums 已在 body 上，这里补「同列右对齐」    */
+
+/* 1) 异常条 */
+.insight{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;
+  margin:0 0 8px;padding:9px 12px;border-radius:10px;
+  background:#fff4f4;border:1px solid #ffd9d9;color:#8a2b2b;
+  font-size:12.5px;line-height:1.45;cursor:pointer}
+.insight b{font-size:15px;font-weight:700;color:#d93a3a}
+.insight .who{color:#a54848}
+.insight:active{transform:scale(.995)}
+
+/* 2) 触控反馈 —— 只给「会被点」的东西，不要所有 div 都在抖 */
+@media (hover:none){
+  .item:active{transform:scale(.992);background:#eef2f8}
+  .lb:active,.seg:active,.tcard:active{transform:scale(.97);opacity:.86}
+  button:active{transform:scale(.97);opacity:.88}
+}
+.item,.lb,.seg,.tcard,button{transition:transform .07s ease,opacity .07s ease,background .07s ease}
+
+/* 3) 明细行的数值右对齐（不同行的小数点才会排成一条线） */
+.item .dimvals .dv{min-width:0}
+.item .dimvals .dv b{text-align:right;display:inline-block;min-width:3.4em}
 .ghost{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;
   padding:5px 10px;font-size:13px}
 /* ★ hero 上三个图标按钮必须一样大：👥（骑手管理）是 emoji，字形盒比 ↻ / ⚙ 矮，
