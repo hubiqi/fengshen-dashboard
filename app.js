@@ -2721,6 +2721,13 @@ function fetchRt() {
   });
 }
 
+function fmtNumShort(n) {
+  n = Number(n) || 0;
+  if (n >= 100000000) return (n / 100000000).toFixed(2) + ' 亿';
+  if (n >= 10000) return (n / 10000).toFixed(1) + ' 万';
+  return String(n);
+}
+
 function loadState() {
   var aq = ACCT ? '?acct=' + q(ACCT) : '';
   api('/api/status' + aq).then(function (j) {
@@ -2730,9 +2737,30 @@ function loadState() {
     st.push('已缓存 ' + have.length + ' 天' + (have.length ? '（最新 ' + have[have.length - 1] + '）' : ''));
     if ((j.pulling || []).length) st.push('正在拉取 ' + j.pulling.length + ' 天');
     $('heroState').textContent = st.join(' · ');
+    renderStore(j.storage);
     if (!$('pFrom').value) { $('pFrom').value = have[0] || today(); $('pTo').value = today(); }
     return j;
   }).catch(function (e) { $('heroState').textContent = '后端不可用：' + e.message; });
+}
+
+/* ★ 2026-12-04（用户要求）：顶部显示「数据占用存储情况」 */
+function renderStore(sg) {
+  var el = $('heroStore');
+  if (!el) return;
+  if (!sg || !sg.bytes) { el.textContent = ''; el.hidden = true; return; }
+  el.hidden = false;
+  var mb = sg.mb >= 1024 ? (sg.mb / 1024).toFixed(2) + ' GB' : (sg.mb.toFixed(1) + ' MB');
+  var parts = ['占用 <b>' + mb + '</b>'];
+  if (sg.waybill) parts.push('运单 <b>' + fmtNumShort(sg.waybill) + '</b>');
+  el.innerHTML = parts.join(' · ');
+  var rows = [];
+  if (sg.from || sg.to) rows.push('运单区间 ' + (sg.from || '?') + ' ~ ' + (sg.to || '?') +
+    '（' + (sg.days || 0) + ' 个日期）');
+  var other = [];
+  var R = sg.rows || {};
+  for (var k in R) { if (R[k]) other.push(k + ' ' + fmtNumShort(R[k])); }
+  if (other.length) rows.push('其它表：' + other.join(' · '));
+  el.title = rows.join('\n');
 }
 
 /* ── 今日数据同步：进度条 + 明细 + 百分比 ──────────────────────────── */
