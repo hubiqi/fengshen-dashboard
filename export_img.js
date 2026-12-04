@@ -87,9 +87,16 @@ function exportImage(rows) {
   }
   if (tip) tip.textContent = '正在生成图片…';
 
-  // 带上工具条（标题+筛选条件），这样导出图里能看出这是哪天的、按什么筛的
-  var panel = document.getElementById('listPanel');
-  var snap = buildSnapshot(panel || list);
+  // ★★ 2026-12-04（用户「导出来的图片跟原版不一样，文字描述不需要」）：
+  //   原来截的是 #listPanel —— 那是【整个面板】：标题「明细」+ 显示维度按钮组
+  //   + 排序/只看前 N%/搜索/站点筛选 + 列表。导出图顶部因此多出一大块控件，
+  //   跟用户在屏幕上看到的行列表完全不是一回事。
+  //   现在只截 #list 本身（就是那一串行），不带标题、不带任何控件与说明文字。
+  var snap = buildSnapshot(list);
+  // 行列表贴边不好看，给导出图加一圈内边距（只影响截图，不影响页面）
+  snap.node.style.padding = '10px 8px';
+  snap.node.style.background = '#fff';
+  snap.h = snap.h + 20;
 
   var scale = 2;                       // 高清
   html2canvas(snap.node, {
