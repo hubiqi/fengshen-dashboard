@@ -1929,7 +1929,9 @@ function bigTrendInner(id, w) {
     o[m.f] = (x.val == null ? null : Number(x.val));
     return o;
   });
-  var built = buildTrendSvg(pts, m, { width: Math.max(240, w), height: 180 });
+  // ★ buildTrendSvg 内部会再 -2（给滚动条留位），这里补回来，
+  //   保证 SVG 宽度 == 容器可用宽度，右侧不留缝。
+  var built = buildTrendSvg(pts, m, { width: Math.max(240, w) + 2, height: 180 });
   if (!built) return '<div class="bt-empty">该维度暂无数据</div>';
   var tr = trendRange();
   return '<div class="bt-head"><b>' + esc(m.label) + '</b>' +
