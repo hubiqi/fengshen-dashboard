@@ -1272,6 +1272,12 @@ function renderListBar(rows) {
     //   不给即时反馈，用户会以为"点了没反应"，于是连点好几下）。
     this.textContent = LIST_F.showAll ? '收起明细' : '显示明细';
     this.classList.toggle('on', LIST_F.showAll);
+    // ★★ 收起时先把 DOM 上的 open 直接摘掉：renderList 会记录"哪些行是展开的"
+    //   并在重绘后恢复，不摘的话全部行又被恢复成展开 —— 现象就是"收不起来"。
+    if (!LIST_F.showAll) {
+      Array.prototype.forEach.call(document.querySelectorAll('#list .item.open'),
+        function (x) { x.classList.remove('open'); });
+    }
     this.disabled = true;
     var rows = LAST_ROWS.slice();
     setTimeout(function () { renderList(rows); }, 0);
@@ -1728,9 +1734,15 @@ function renderList(rows, isMaster) {
     Array.prototype.forEach.call(items, function (x) { x.classList.add('open'); });
   }
   // 恢复刚才展开着的行（切维度/重绘时不该把它收起来）
-  for (var oid in OPENED) {
-    var oe = $('list').querySelector('.item[data-id="' + oid + '"]');
-    if (oe) oe.classList.add('open');
+  // ★★ 2026-12-04（用户「收起明细点了收不上来，必须点别的按钮才收」）：
+  //   showAll 状态下【每一行都是 open】，OPENED 里就记了全部行；
+  //   点「收起明细」后 showAll 变 false，但这里无条件恢复 → 249 行又被加回 open，
+  //   看起来就是"点了没反应"。收起动作不能恢复，只有正常浏览/切维度才恢复。
+  if (!LIST_F.showAll) {
+    for (var oid in OPENED) {
+      var oe = $('list').querySelector('.item[data-id="' + oid + '"]');
+      if (oe) oe.classList.add('open');
+    }
   }
   // 还原滚动位置（重绘后高度可能变了，不还原就会"跳一下"）
   if (_sy > 0 && Math.abs((window.scrollY || 0) - _sy) > 4) {
