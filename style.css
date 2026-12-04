@@ -202,7 +202,13 @@ td.sc{font-size:11px;color:var(--sub)}
 .item .dimvals .dv{font-size:10.5px;color:var(--sub);white-space:nowrap}
 .item .dimvals .dv b{font-size:13px;font-weight:700;color:var(--fg);margin-left:2px}
 .item .dimvals .dv.act b{color:var(--blue)}
-.item .mini{flex:1 1 auto;min-width:0;height:30px;display:block;overflow:visible}
+.item .mini{flex:1 1 auto;min-width:0;height:30px;display:block;overflow:visible;
+  /* ★ 2026-12-04（用户「导出的趋势图你多套了一层壳」）：
+     .mini 本来是给按钮用的（padding/border/白底/圆角），<svg class="mini"> 也命中了这条，
+     于是每张趋势图外面多一个白底圆角框。这里显式清掉，让曲线直接画在行上。 */
+  padding:0;border:0;background:transparent;border-radius:0}
+/* 无数据时的提示文字保留一点左内边距（壳去掉了，文字会贴边） */
+.item .mini .mini-empty{padding-left:4px;font-size:10.5px;color:var(--sub)}
 /* ★ 2026-12-04（用户「电脑版明细趋势图的高度可以弄高一点可以看清楚」）：
  *   宽屏下这个 svg 会被 flex 拉成整行宽（900px+），而高度只有 30px，
  *   曲线被压成一条近乎水平的细线，起伏看不出来。
