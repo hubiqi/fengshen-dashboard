@@ -9,23 +9,31 @@ var CF_ORIGIN = 'https://fengshen-dashboard.pages.dev';
 var LS_API = 'fs_api', LS_TOKEN = 'fs_token', LS_KEY = 'fs_key', LS_ACCT = 'fs_acct';
 var LS_USER = 'fs_user';
 
-/* GitHub Pages 上没有后端 → 走到服务器的 HTTPS 直连入口（2026-10-24 新开 8443）。
-   ★ 必须是 https：github.io 是 https，调 http 接口会被浏览器按混合内容拦掉，
-     这就是之前只能绕 Cloudflare 边缘网关的原因。直连少一跳，也不会遇到 CF 偶发卡死。 */
-/* ★ 2026-10-24：GitHub Pages 直连服务器的 HTTPS 入口（8081 端口，云侧已放行）。
-   之前只能绕 Cloudflare，是因为 GH 是 https 而后端只有 http，浏览器会按
-   「混合内容」拦掉；现在服务器自己开了 https，直连少一跳、也避开 CF 偶发卡死。 */
+/* ★★ 2026-12-04（用户要求）：GitHub Pages 版的接口地址【改回和 CF 一模一样】——
+   都走 https://fengshen-dashboard.pages.dev（CF Pages Functions 反代 /api）。
+   直连 8081 只作为备用地址保留，不再自动使用：跨境直连实测首屏 13 秒，
+   而且和 CF 版的账号体系（KV 会话）不是同一套，两边登录态会打架。 */
 var DIRECT_HTTPS = 'https://158.178.244.142.sslip.io:8081';
 
 function defaultApi() {
-  if (/github\.io$/i.test(location.hostname)) return DIRECT_HTTPS;
+  if (/github\.io$/i.test(location.hostname)) return CF_ORIGIN;
   return '';
 }
 var API = localStorage.getItem(LS_API);
 if (API === null) API = defaultApi();
-// 老版本存的是 CF 边缘网关地址 → 自动切到服务器直连（只切一次）
-if (API && /pages\.dev/i.test(API)) {
-  API = defaultApi();
+// 迁移：GH 页面以前存的是直连 8081 → 统一切回 CF；
+// 直连后端签发的 token 在 CF 上无效，顺手清掉，让用户重新登录一次。
+if (API && /sslip\.io/i.test(API) && /github\.io$/i.test(location.hostname)) {
+  API = CF_ORIGIN;
+  try {
+    localStorage.setItem(LS_API, API);
+    localStorage.removeItem(LS_TOKEN);
+    localStorage.removeItem(LS_KEY);
+  } catch (e) {}
+}
+// 老版本在 CF 页面上存了绝对地址（含 pages.dev）→ 回到同源相对路径
+if (API && /pages\.dev/i.test(API) && /pages\.dev$/i.test(location.hostname)) {
+  API = '';
   try { localStorage.setItem(LS_API, API); } catch (e) {}
 }
 
