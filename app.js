@@ -2918,10 +2918,10 @@ function loadHome(force) {
 /* 环比：两个数都有效才给箭头 */
 function _delta(cur, prev, dp) {
   if (cur == null || prev == null) return '';
-  var dv = cur - prev;
+  var dv = (cur - prev) * 100;                 // 比例差 → 百分点(pp)
   var up = dv >= 0;
   var t = Math.abs(dv).toFixed(dp == null ? 2 : dp);
-  return '<span class="d ' + (up ? 'up' : 'down') + '">' + (up ? '↑' : '↓') + t + '</span>';
+  return '<span class="d ' + (up ? 'up' : 'down') + '">' + (up ? '↑' : '↓') + t + 'pp</span>';
 }
 
 function _money(v) {
@@ -2979,11 +2979,10 @@ function renderHome(j) {
     var hr2 = j.hr;
     h += '<section class="hm-sec"><div class="hm-head"><h3>人事</h3>' +
       '<span class="go" data-go="hr">名册 ›</span></div><div class="hm-rows">' +
-      '<div class="hm-row"><span class="lbl">在职</span><span class="val">' + num(hr2.onJob) + ' 人<em>共 ' + num(hr2.total) + '</em></span></div>' +
-      // ★ 2026-12-05：hire_stats 里 total = 近 N 天离职数，leavers = 总离职数
-      //   原来这里误用了 leavers（701），标签却写「近 30 天」，数字对不上。
-      '<div class="hm-row"><span class="lbl">近 30 天离职</span><span class="val">' + num(hr2.total) +
-      '<em>其中自离 ' + num(hr2.selfQuit) + '</em></span></div>' +
+      '<div class="hm-row"><span class="lbl">在职</span><span class="val">' + num(hr2.onJob) +
+      ' 人<em>名册共 ' + num(hr2.all) + '</em></span></div>' +
+      '<div class="hm-row"><span class="lbl">近 30 天离职</span><span class="val">' + num(hr2.left30) +
+      '<em>其中自离 ' + num(hr2.selfQuit30) + '</em></span></div>' +
       '</div></section>';
   }
 
