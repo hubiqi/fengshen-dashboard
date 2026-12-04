@@ -1268,7 +1268,13 @@ function renderListBar(rows) {
   var saBtn = bar.querySelector('[data-showall]');
   if (saBtn) saBtn.onclick = function () {
     LIST_F.showAll = !LIST_F.showAll;
-    renderList(LAST_ROWS.slice());
+    // ★ 2026-12-04：先立刻把按钮文案/高亮切过去（渲染几百行是同步阻塞的，
+    //   不给即时反馈，用户会以为"点了没反应"，于是连点好几下）。
+    this.textContent = LIST_F.showAll ? '收起明细' : '显示明细';
+    this.classList.toggle('on', LIST_F.showAll);
+    this.disabled = true;
+    var rows = LAST_ROWS.slice();
+    setTimeout(function () { renderList(rows); }, 0);
   };
   var exImg = bar.querySelector('[data-exportimg]');
   if (exImg) exImg.onclick = function () {
@@ -1949,28 +1955,47 @@ function bigTrendInner(id, w) {
  *   el.clientWidth 重画一次，SVG 宽度恰好等于可用宽度 → 严丝合缝占满。
  *   隐藏行（未展开）offsetParent 为 null 直接跳过，展开/缩放时再补画。
  */
+/* ★★ 2026-12-04（用户「收起明细 点击要很久才有效果」）：
+ *   原来这个函数在【每一行】都预生成一张完整的大趋势图（坐标轴 + 刻度 + 几十个点
+ *   + 数值标签，宽屏高度 260 的坐标系，单张 HTML 两三 KB）。
+ *   显示/收起明细要重渲染几百行 → 光拼字符串 + 浏览器解析 DOM 就卡好几秒。
+ *   现在只输出一个【空占位】，真正的 SVG 由 mountBigTrends() 在该行展开时才生成：
+ *   未展开的行 offsetParent 为 null，直接跳过 —— 等于零成本。
+ */
 function bigTrendSvg(id) {
-  var host = document.getElementById('list') || document.body;
-  var w = Math.max(240, (host.clientWidth || 360) - 28);
-  return '<div class="bigtrend" data-btid="' + esc(id) + '">' + bigTrendInner(id, w) + '</div>';
+  return '<div class="bigtrend" data-btid="' + esc(id) + '"></div>';
 }
 
 var _btrRaf = 0;
+/* 只画【视口附近】的大趋势图。
+ * ★ 2026-12-04：点「显示明细」时几百行会全部展开，如果一次性给每行都生成
+ *   一张大图（坐标轴 + 刻度 + 几十个点 + 数值标签），主线程直接卡死。
+ *   现在按视口懒绘制：滚动时再补画，滚动事件用 rAF 节流。 */
 function mountBigTrends() {
   if (_btrRaf) return;
   _btrRaf = requestAnimationFrame(function () {
     _btrRaf = 0;
+    var vh = window.innerHeight || 800;
     var els = document.querySelectorAll('.bigtrend[data-btid]');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (!el.offsetParent) continue;          // 未展开的行先不画
+      if (el.__w != null) continue;            // 已经画过
+      if (!el.offsetParent) continue;          // 未展开的行（display:none）
       var w = el.clientWidth;
       if (!w) continue;
-      if (el.__w != null && Math.abs(el.__w - w) < 2) continue;
+      var r = el.getBoundingClientRect();
+      if (r.top > vh + 500 || r.bottom < -500) continue;   // 视口外，等滚动再说
       el.__w = w;
       el.innerHTML = bigTrendInner(el.getAttribute('data-btid'), w);
     }
   });
+}
+if (typeof window !== 'undefined') {
+  var _btrScrollT = 0;
+  window.addEventListener('scroll', function () {
+    if (_btrScrollT) return;
+    _btrScrollT = setTimeout(function () { _btrScrollT = 0; mountBigTrends(); }, 200);
+  }, { passive: true });
 }
 if (typeof window !== 'undefined') {
   var _rzT = 0;
