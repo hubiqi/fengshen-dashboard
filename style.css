@@ -40,7 +40,52 @@ h3{font-size:15px;margin:0 0 12px}
 .hero-gaps:active{transform:scale(.97)}
 .hero-gaps.pulling{background:#f0a020}
 
-/* ══ 2026-12-05 · 按 Apple 产品标准的几处改进 ══════════════════════
+/* ══ 2026-12-05 · 首页 / 运营 双视图 ══════════════════════════════
+   用户：「做一个主页，一打开就知道今天各种数据怎么样。
+   原来的主页只是质量运营的四个颗粒度而已。」
+   用 body 上的 class 切换，不动 DOM 层级 —— 出问题只影响显隐，不会白屏。 */
+.viewtabs{display:flex;gap:6px;margin:0 0 10px;padding:3px;border-radius:11px;
+  background:#eef1f6}
+.viewtabs button{flex:1;border:0;background:transparent;color:var(--sub);
+  font:inherit;font-size:13px;font-weight:600;padding:7px 0;border-radius:8px;
+  cursor:pointer;transition:background .15s,color .15s,box-shadow .15s}
+.viewtabs button.on{background:#fff;color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+
+body.view-home #opsView{display:none}
+body.view-ops  #homeView{display:none}
+
+/* ── 首页 ─────────────────────────────────────────────── */
+.home{display:flex;flex-direction:column;gap:10px}
+.hm-sec{background:#fff;border:1px solid var(--line);border-radius:12px;
+  padding:12px 14px}
+.hm-head{display:flex;align-items:baseline;justify-content:space-between;
+  gap:8px;margin-bottom:10px}
+.hm-head h3{margin:0;font-size:13.5px;font-weight:600;color:var(--fg)}
+.hm-head .go{font-size:11.5px;color:var(--blue);cursor:pointer;flex:none}
+
+/* 今日主数字：一眼看到 4 个核心 */
+.hm-big{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media (max-width:380px){.hm-big{grid-template-columns:repeat(2,1fr)}}
+.hm-cell{background:#f7f9fc;border-radius:9px;padding:9px 10px}
+.hm-cell .k{font-size:11px;color:var(--sub);white-space:nowrap}
+.hm-cell .v{font-size:19px;font-weight:680;color:var(--fg);margin-top:1px;
+  letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.hm-cell .v small{font-size:11px;font-weight:500;color:var(--sub);margin-left:1px}
+.hm-cell .d{font-size:11px;margin-top:1px;color:var(--sub)}
+.hm-cell .d.up{color:#0f9960}
+.hm-cell .d.down{color:#d93a3a}
+
+/* 模块摘要行 */
+.hm-rows{display:flex;flex-direction:column;gap:1px}
+.hm-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding:7px 0;border-top:1px solid #f2f4f8;font-size:12.5px}
+.hm-row:first-child{border-top:0}
+.hm-row .lbl{color:var(--sub);white-space:nowrap}
+.hm-row .val{color:var(--fg);font-weight:600;text-align:right;
+  font-variant-numeric:tabular-nums}
+.hm-row .val em{font-style:normal;font-weight:400;color:var(--sub);font-size:11.5px;
+  margin-left:4px}
+.hm-row.warn .val{color:#d93a3a}
    1) 异常提示条：进来先看到「哪里不对」，无异常时完全隐形
    2) 触控反馈：所有可点元素按下去 60ms 内要有变化（感知速度比真实速度重要）
    3) 数字对齐：tabular-nums 已在 body 上，这里补「同列右对齐」    */

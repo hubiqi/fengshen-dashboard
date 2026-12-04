@@ -382,6 +382,11 @@ function enterApp() {
   // 顺带把「正在拉取的任务」也拉起来，用户能随时看到并取消。
   syncTick();
   pollPulling();
+  // ★ 2026-12-05：初始化 首页/运营 视图（记住上次选择），并加载首页数据
+  try {
+    var _v = localStorage.getItem('fs_view') || 'home';
+    setView(_v);
+  } catch (e) { setView('home'); }
 }
 
 $('lgBtn').onclick = function () {
@@ -429,6 +434,16 @@ function tryOtherLine() {
     setTimeout(function () { location.reload(); }, 800);
   });
 }
+/* ★ 2026-12-05：首页/运营 切换 */
+(function () {
+  var tabs = document.getElementById('viewTabs');
+  if (!tabs) return;
+  tabs.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-view]');
+    if (b) setView(b.getAttribute('data-view'));
+  });
+})();
+
 $('lgCfg').onclick = function () {
   var v = prompt('接口地址（留空 = 同源）', API);
   if (v === null) return;
@@ -2858,6 +2873,168 @@ function skCards(n) {
 }
 
 /* withList=false 时不重渲列表 —— 点对象时列表内容没变，重复渲会把选中态闪掉。 */
+/* ══ 2026-12-05 · 首页（用户：一打开就知道今天各种数据怎么样）═════════
+ * 一个请求 /api/home 拿全：质量 / 财务 / 人事 / 待办 / 同步。
+ * 全部本地 SQL 聚合，目标 <300ms；平台接口（排班/罗盘）首页不碰。
+ * 每个模块右上角有「进」按钮，点了切到对应视图 —— 首页只负责「看一眼」。 */
+var HOME = { view: 'home', data: null, loading: false };
+
+function setView(v) {
+  HOME.view = (v === 'ops') ? 'ops' : 'home';
+  document.body.classList.toggle('view-ops', HOME.view === 'ops');
+  document.body.classList.toggle('view-home', HOME.view === 'home');
+  var btns = document.querySelectorAll('#viewTabs button');
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].classList.toggle('on', btns[i].getAttribute('data-view') === HOME.view);
+  }
+  try { localStorage.setItem('fs_view', HOME.view); } catch (e) {}
+  if (HOME.view === 'home') loadHome();
+}
+
+function loadHome(force) {
+  if (HOME.loading && !force) return;
+  HOME.loading = true;
+  var box = $('homeView');
+  if (!box) return;
+  if (!HOME.data) box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>正在汇总…</h3></div></div>';
+  api('/api/home' + (ACCT ? '?acct=' + q(ACCT) : ''))
+    .then(function (j) {
+      HOME.loading = false;
+      if (!j || j.ok === false) {
+        box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>汇总失败</h3></div>' +
+          '<div class="hm-row"><span class="lbl">' + esc((j && j.error) || '接口无响应') + '</span></div></div>';
+        return;
+      }
+      HOME.data = j;
+      renderHome(j);
+    })
+    .catch(function (e) {
+      HOME.loading = false;
+      box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>汇总失败</h3></div>' +
+        '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 80)) + '</span></div></div>';
+    });
+}
+
+/* 环比：两个数都有效才给箭头 */
+function _delta(cur, prev, dp) {
+  if (cur == null || prev == null) return '';
+  var dv = cur - prev;
+  var up = dv >= 0;
+  var t = Math.abs(dv).toFixed(dp == null ? 2 : dp);
+  return '<span class="d ' + (up ? 'up' : 'down') + '">' + (up ? '↑' : '↓') + t + '</span>';
+}
+
+function _money(v) {
+  if (v == null) return '—';
+  if (v >= 10000) return (v / 10000).toFixed(1) + '万';
+  return Number(v).toLocaleString('zh-CN');
+}
+
+function renderHome(j) {
+  var box = $('homeView');
+  if (!box) return;
+  var t = j.q_today, y = j.q_yday;
+  var h = '';
+
+  /* ① 今日核心 4 数（今日实时；昨天做环比） */
+  h += '<section class="hm-sec" data-go="ops">' +
+    '<div class="hm-head"><h3>今日 ' + esc(j.today) + ' <span class="hint" style="font-weight:400">实时</span></h3>' +
+    '<span class="go" data-go="ops">运营明细 ›</span></div>';
+  h += '<div class="hm-big">';
+  h += '<div class="hm-cell"><div class="k">完单</div><div class="v">' + num(t && t.orders) +
+       '</div><div class="d">' + (y ? '昨日 ' + num(y.orders) : '') + '</div></div>';
+  h += '<div class="hm-cell"><div class="k">准时率</div><div class="v">' + pct(t && t.t8, 1) +
+       '</div><div class="d">' + _delta(t && t.t8, y && y.t8, 2) + '</div></div>';
+  h += '<div class="hm-cell"><div class="k">妥投率</div><div class="v">' + pct(t && t.likt, 1) +
+       '</div><div class="d">' + _delta(t && t.likt, y && y.likt, 2) + '</div></div>';
+  h += '<div class="hm-cell"><div class="k">单均复合</div><div class="v">' +
+       (t && t.duration != null ? Number(t.duration).toFixed(0) : '—') + '<small>s</small>' +
+       '</div><div class="d">' + (y && y.duration != null ? '昨日 ' + Number(y.duration).toFixed(0) + 's' : '') + '</div></div>';
+  h += '</div></section>';
+
+  /* ② 昨天（完整考核口径） */
+  if (y) {
+    h += '<section class="hm-sec"><div class="hm-head"><h3>昨日 ' + esc(j.yesterday) +
+      ' <span class="hint" style="font-weight:400">考核口径</span></h3></div>' +
+      '<div class="hm-big">' +
+      '<div class="hm-cell"><div class="k">完单</div><div class="v">' + num(y.orders) + '</div></div>' +
+      '<div class="hm-cell"><div class="k">准时率</div><div class="v">' + pct(y.t8, 1) + '</div></div>' +
+      '<div class="hm-cell"><div class="k">妥投率</div><div class="v">' + pct(y.likt, 1) + '</div></div>' +
+      '<div class="hm-cell"><div class="k">不满率</div><div class="v">' + pct(y.dissat, 3) + '</div></div>' +
+      '</div></section>';
+  }
+
+  /* ③ 财务 */
+  if (j.fin) {
+    h += '<section class="hm-sec"><div class="hm-head"><h3>财务 · ' + esc(j.fin.ym) + '</h3>' +
+      '<span class="go" data-go="fin">账单 ›</span></div><div class="hm-rows">' +
+      '<div class="hm-row"><span class="lbl">骑手数</span><span class="val">' + num(j.fin.riders) + ' 人</span></div>' +
+      '<div class="hm-row"><span class="lbl">账单总额</span><span class="val">' + _money(j.fin.amount) + ' 元</span></div>' +
+      '<div class="hm-row"><span class="lbl">完单数</span><span class="val">' + num(j.fin.orders) + '</span></div>' +
+      '</div></section>';
+  }
+
+  /* ④ 人事 */
+  if (j.hr) {
+    var hr2 = j.hr;
+    h += '<section class="hm-sec"><div class="hm-head"><h3>人事</h3>' +
+      '<span class="go" data-go="hr">名册 ›</span></div><div class="hm-rows">' +
+      '<div class="hm-row"><span class="lbl">在职</span><span class="val">' + num(hr2.onJob) + ' 人<em>共 ' + num(hr2.total) + '</em></span></div>' +
+      // ★ 2026-12-05：hire_stats 里 total = 近 N 天离职数，leavers = 总离职数
+      //   原来这里误用了 leavers（701），标签却写「近 30 天」，数字对不上。
+      '<div class="hm-row"><span class="lbl">近 30 天离职</span><span class="val">' + num(hr2.total) +
+      '<em>其中自离 ' + num(hr2.selfQuit) + '</em></span></div>' +
+      '</div></section>';
+  }
+
+  /* ⑤ 待办 */
+  h += '<section class="hm-sec"><div class="hm-head"><h3>待办</h3>' +
+    '<span class="go" data-go="todo">查看 ›</span></div>';
+  if (j.todo) {
+    h += '<div class="hm-rows">' +
+      '<div class="hm-row' + (j.todo.total > 0 ? ' warn' : '') + '"><span class="lbl">未处理</span><span class="val">' +
+      num(j.todo.total) + ' 项</span></div>' +
+      '<div class="hm-row"><span class="lbl">商站 / 离职 / 发薪</span><span class="val">' +
+      num(j.todo.merchant) + ' / ' + num(j.todo.resign) + ' / ' + num(j.todo.salary) + '</span></div>' +
+      '</div>';
+  } else {
+    h += '<div class="hm-row"><span class="lbl">待办还未加载（进「运营」页会触发）</span></div>';
+  }
+  h += '</section>';
+
+  /* ⑥ 数据同步 */
+  if (j.sync) {
+    var sy = j.sync, ok = (!sy.gaps && !sy.todayEmpty);
+    h += '<section class="hm-sec"><div class="hm-head"><h3>数据</h3>' +
+      '<span class="go" data-go="ops">同步状态 ›</span></div><div class="hm-rows">' +
+      '<div class="hm-row"><span class="lbl">最新日期</span><span class="val">' + esc(sy.latest || '—') + '</span></div>' +
+      '<div class="hm-row' + (ok ? '' : ' warn') + '"><span class="lbl">缺口</span><span class="val">' +
+      (sy.gaps ? sy.gaps + ' 天未更新' : (sy.todayEmpty ? '今天还没单' : '无')) + '</span></div>' +
+      '<div class="hm-row"><span class="lbl">库内运单</span><span class="val">' + fmtNumShort(sy.rows) + '</span></div>' +
+      '</div></section>';
+  }
+
+  /* ⑦ 存储 */
+  if (j.storage && j.storage.mb) {
+    h += '<section class="hm-sec"><div class="hm-rows">' +
+      '<div class="hm-row"><span class="lbl">数据占用</span><span class="val">' +
+      j.storage.mb + ' MB<em>' + num(j.storage.days) + ' 天 · ' + num(j.storage.waybill) + ' 单</em></span></div>' +
+      '</div></section>';
+  }
+
+  box.innerHTML = h;
+  box.querySelectorAll('[data-go]').forEach(function (el) {
+    el.onclick = function (ev) {
+      ev.stopPropagation();
+      var g = el.getAttribute('data-go');
+      if (g === 'ops') { setView('ops'); window.scrollTo(0, 0); return; }
+      if (g === 'fin') { var b1 = $('btnFin'); if (b1) b1.click(); return; }
+      if (g === 'hr') { var b2 = $('btnHr'); if (b2) b2.click(); return; }
+      if (g === 'todo') { setView('ops'); var tb = $('todoCard'); if (tb) tb.scrollIntoView({ behavior: 'smooth' }); return; }
+    };
+  });
+}
+
 /* 本地缓存小工具（2026-12-05）：只存最近一份 metrics 响应，用于秒开首屏 */
 function mcGet(k) {
   try { var s = localStorage.getItem(k); return s ? JSON.parse(s) : null; }

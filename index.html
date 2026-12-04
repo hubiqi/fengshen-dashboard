@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>风神考核看板</title>
-<link rel="stylesheet" href="style.css?v=2e9855438b40585f">
-<link rel="stylesheet" href="todo.css?v=2e9855438b40585f">
+<link rel="stylesheet" href="style.css?v=224fc0cbedf01ea8">
+<link rel="stylesheet" href="todo.css?v=224fc0cbedf01ea8">
 </head>
 <body>
 
@@ -93,6 +93,20 @@
 </section>
 
 <main>
+  <!-- ═══ 2026-12-05：视图切换 ═══
+       用户要的是「一打开就知道今天各种数据怎么样」，
+       原首屏只有质量运营的 4 个颗粒度。现在：
+         首页 = 各模块摘要（质量/财务/人事/待办/同步）
+         运营 = 原来的质量运营（明细/卡片/趋势/得分…）
+       用 class 控制显隐，不重排 DOM，风险最低。 -->
+  <nav class="viewtabs" id="viewTabs">
+    <button data-view="home" class="on">首页</button>
+    <button data-view="ops">运营</button>
+  </nav>
+
+  <section id="homeView" class="home"></section>
+
+  <div id="opsView" class="ops-only-host">
   <!-- ★ 2026-12-05（按苹果产品标准改进）：进来先看到「哪里不对」，而不是一堆控件。
        这一条只在有异常时出现，无异常时完全隐形，不占位置。 -->
   <div id="insight" class="insight" hidden></div>
@@ -192,6 +206,8 @@
       <div class="list" id="rt"></div>
     </div>
   </section>
+  </div><!-- /#opsView -->
+
 </main>
 </div>
 
@@ -396,8 +412,8 @@
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=2e9855438b40585f"></script>
-<script src="export_img.js?v=2e9855438b40585f"></script>
-<script src="app.js?v=2e9855438b40585f"></script>
+<script src="html2canvas.min.js?v=224fc0cbedf01ea8"></script>
+<script src="export_img.js?v=224fc0cbedf01ea8"></script>
+<script src="app.js?v=224fc0cbedf01ea8"></script>
 </body>
 </html>
