@@ -1943,11 +1943,8 @@ function bigTrendInner(id, w) {
     return o;
   });
   // ★ 2026-12-04：宽屏把展开区的大图也放大一点（原来固定 180，桌面上偏矮）
-  var bh = 180;
-  try {
-    var vw = window.innerWidth || 0;
-    bh = vw >= 1100 ? 260 : (vw >= 700 ? 220 : 180);
-  } catch (e) {}
+  var vw = viewW();
+  var bh = vw >= 1100 ? 260 : (vw >= 700 ? 220 : 180);
   // ★ buildTrendSvg 内部会再 -2（给滚动条留位），这里补回来，
   //   保证 SVG 宽度 == 容器可用宽度，右侧不留缝。
   var built = buildTrendSvg(pts, m, { width: Math.max(240, w) + 2, height: bh });
@@ -2018,11 +2015,24 @@ if (typeof window !== 'undefined') {
   window.addEventListener('resize', function () {
     clearTimeout(_rzT);
     _rzT = setTimeout(function () {
+      _VW = 0;                       // 视口宽度缓存失效
       Array.prototype.forEach.call(document.querySelectorAll('.bigtrend[data-btid]'),
         function (x) { x.__w = null; });
       mountBigTrends();
     }, 180);
   });
+}
+
+/* ★★ 2026-12-05（用户「为什么改导出图片之前前端加载很快，现在还是慢」）：
+ *   miniSvg() 在【每一行】都读一次 window.innerWidth。iOS Safari 上读这个属性
+ *   可能触发强制同步布局（reflow），249 行就是 249 次重排 —— 首屏直接卡住。
+ *   现在缓存成模块变量，只在 resize 时失效重算。 */
+var _VW = 0;
+function viewW() {
+  if (!_VW) {
+    try { _VW = window.innerWidth || 1024; } catch (e) { _VW = 1024; }
+  }
+  return _VW;
 }
 
 /* 迷你趋势图：每天一个点，可看出逐日走势 */
@@ -2046,8 +2056,7 @@ function miniSvg(id) {
   //   等于水平放大 7 倍、垂直不动 —— 曲线被压成一条平线，圆点也被拉扁。
   //   现在按视口放大绘制坐标系（380×54），配合 CSS 的 54/68px 高度，
   //   缩放比接近 1，起伏和点型都正常。
-  var _wide = 0;
-  try { _wide = window.innerWidth || 0; } catch (e) {}
+  var _wide = viewW();
   var W = _wide >= 700 ? 380 : 130, H = _wide >= 700 ? 54 : 30, pad = _wide >= 700 ? 5 : 3;
   var lo = Math.min.apply(null, has), hi = Math.max.apply(null, has);
   if (hi - lo < 1e-9) { lo = lo - Math.abs(lo || 1) * 0.05; hi = hi + Math.abs(hi || 1) * 0.05; }
