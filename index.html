@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>风神考核看板</title>
-<link rel="stylesheet" href="style.css?v=255d082b42acf335">
-<link rel="stylesheet" href="todo.css?v=255d082b42acf335">
+<link rel="stylesheet" href="style.css?v=171b890d2d96e3c5">
+<link rel="stylesheet" href="todo.css?v=171b890d2d96e3c5">
 </head>
 <body>
 
@@ -79,7 +79,16 @@
     <input type="date" id="d1"><span class="to">→</span><input type="date" id="d2">
     <button id="btnApply" class="primary">应用</button>
   </div>
-  <div class="rangetext" id="rangeText"></div>
+  <!-- ★ 2026-12-04（用户要求）：趋势时间跨度按钮放到最上面这一行 -->
+  <div class="trendbar">
+    <span class="tb-label">趋势</span>
+    <span class="tr-span" id="trSpan">
+      <button data-span="7d">近七天</button>
+      <button data-span="month">本月</button>
+      <button data-span="30d" class="on">近30天</button>
+    </span>
+    <span class="rangetext" id="rangeText"></span>
+  </div>
 </section>
 
 <main>
@@ -382,8 +391,8 @@
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=255d082b42acf335"></script>
-<script src="export_img.js?v=255d082b42acf335"></script>
-<script src="app.js?v=255d082b42acf335"></script>
+<script src="html2canvas.min.js?v=171b890d2d96e3c5"></script>
+<script src="export_img.js?v=171b890d2d96e3c5"></script>
+<script src="app.js?v=171b890d2d96e3c5"></script>
 </body>
 </html>

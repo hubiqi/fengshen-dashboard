@@ -332,9 +332,19 @@ function setTrendSpan(s) {
   TREND.key = null;
   DIM.series = {};
   DIM.sig = '';
+  renderTrendSpan();
   var box = trendBox();
   if (TREND.label && box && !box.hidden) openTrend(TREND.label);
   loadDimSeries(true);
+}
+
+/* 区间栏上的三档按钮高亮 */
+function renderTrendSpan() {
+  var box = $('trSpan');
+  if (!box) return;
+  Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-span') === TSPAN);
+  });
 }
 
 /* ── 指标卡 ───────────────────────────────────────────────────────── */
@@ -2462,11 +2472,6 @@ function drawTrend(label) {
   if (!availW) availW = 360;
   var crowded = pts.length > 7 && needW > availW;
   var head = '<div class="tr-head"><b>' + esc(label) + '</b>' +
-    '<span class="tr-span">' +
-      '<button data-span="7d" class="' + (TSPAN === '7d' ? 'on' : '') + '">近七天</button>' +
-      '<button data-span="month" class="' + (TSPAN === 'month' ? 'on' : '') + '">本月</button>' +
-      '<button data-span="30d" class="' + (TSPAN === '30d' ? 'on' : '') + '">近30天</button>' +
-    '</span>' +
     '<span class="hint">' + pts.length + ' 天 · ' + pts[0].date + ' ~ ' + pts[pts.length - 1].date +
     (crowded ? '　·　可左右滑动' : '') + '</span>' +
     '<button class="mini tr-act" data-trfull title="全屏">⛶</button>' +
@@ -2506,13 +2511,6 @@ function drawTrend(label) {
     e.stopPropagation();
     exportTrendImage(box, label, W, H, pad, pts, m);
   };
-  // ★ 2026-12-04：三档时间跨度切换（近七天 / 本月 / 近30天），对全部维度生效
-  Array.prototype.forEach.call(box.querySelectorAll('.tr-span button'), function (b) {
-    b.onclick = function (e) {
-      e.stopPropagation();
-      setTrendSpan(b.getAttribute('data-span'));
-    };
-  });
 }
 /* ── 取数：卡片 + 明细列表 ────────────────────────────────────────
  * ★ 这两个函数（loadAll / loadCards）曾被我用 Python 切片替换时误删过，
@@ -3353,9 +3351,20 @@ $('lvlTabs').onclick = function (e) {
   S.level = b.getAttribute('data-lvl'); S.key = ''; S.keyName = '';
   SUPPRESS_AUTO = false; loadAll();
 };
+// ★ 2026-12-04：区间栏上的趋势跨度按钮（近七天 / 本月 / 近30天）
+(function () {
+  var tb = $('trSpan');
+  if (!tb) return;
+  tb.onclick = function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-span]') : null;
+    if (!b) return;
+    setTrendSpan(b.getAttribute('data-span'));
+  };
+  renderTrendSpan();
+})();
+
 $('quick').onclick = function (e) {
-  var b = e.target.closest('button'); if (!b) return;
-  Array.prototype.forEach.call(this.querySelectorAll('button'), function (x) { x.classList.remove('on'); });
+  var b = e.target.closest('button'); if (!b) return;  Array.prototype.forEach.call(this.querySelectorAll('button'), function (x) { x.classList.remove('on'); });
   b.classList.add('on');
   S.quick = b.getAttribute('data-q');
   $('dates').hidden = (S.quick !== 'custom' && S.quick !== 'range');
