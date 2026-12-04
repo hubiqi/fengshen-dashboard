@@ -16,20 +16,27 @@ var LS_USER = 'fs_user';
 var DIRECT_HTTPS = 'https://158.178.244.142.sslip.io:8081';
 
 function defaultApi() {
-  if (/github\.io$/i.test(location.hostname)) return CF_ORIGIN;
+  // ★★ 2026-12-05（用户「gh 版还是给我直接用直连吧」）：
+  //   GitHub Pages 不跑 Functions，API 必然跨域；走 CF 还要多一跳
+  //   （GH 静态 → CF 预检 → CF 反代 → 源站），而且 CF 边缘偶发 35 秒挂起。
+  //   直连只有一跳（GH → 源站 8081），跨域预检省不掉，但少绕一次 CF。
+  if (/github\.io$/i.test(location.hostname)) return DIRECT_HTTPS;
   return '';
 }
 var API = localStorage.getItem(LS_API);
 if (API === null) API = defaultApi();
-// 迁移：GH 页面以前存的是直连 8081 → 统一切回 CF；
-// 直连后端签发的 token 在 CF 上无效，顺手清掉，让用户重新登录一次。
-if (API && /sslip\.io/i.test(API) && /github\.io$/i.test(location.hostname)) {
-  API = CF_ORIGIN;
-  try {
-    localStorage.setItem(LS_API, API);
-    localStorage.removeItem(LS_TOKEN);
-    localStorage.removeItem(LS_KEY);
-  } catch (e) {}
+// ★ 2026-12-05：GH 页面统一锁直连。老用户存过 CF 地址（或空）的一并迁过来，
+//   CF 的 token 在直连上无效，清掉让用户重登一次。
+if (/github\.io$/i.test(location.hostname)) {
+  var _needDirect = !API || /pages\.dev/i.test(API);
+  if (_needDirect && API !== DIRECT_HTTPS) {
+    try {
+      localStorage.setItem(LS_API, DIRECT_HTTPS);
+      localStorage.removeItem(LS_TOKEN);
+      localStorage.removeItem(LS_KEY);
+    } catch (e) {}
+    API = DIRECT_HTTPS;
+  }
 }
 // 老版本在 CF 页面上存了绝对地址（含 pages.dev）→ 回到同源相对路径
 if (API && /pages\.dev/i.test(API) && /pages\.dev$/i.test(location.hostname)) {
@@ -270,6 +277,8 @@ function lineApi(which) {
 /* 自动选线：只在【未登录】时做，且每次会话最多一次。
  * 判定：另一条线路耗时不到当前的 60% 才切（差距不够大就别折腾用户）。 */
 function autoPickLine() {
+  // ★ 2026-12-05：GH 页面固定直连，不参与自动选线（跨域 + 两套账号，切了要重登）
+  if (/github\.io$/i.test(location.hostname)) return;
   // 只在登录页调用（showLogin），此时一定是未登录态；已登录用户不会被切线路。
   try {
     if (sessionStorage.getItem('__linePicked')) return;
