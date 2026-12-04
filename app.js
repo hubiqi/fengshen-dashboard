@@ -214,8 +214,85 @@ function showLogin(needSetup) {
   var lu = $('lgUser');
   if (lu && !lu.value) lu.value = localStorage.getItem(LS_USER) || USER || '';
   $('apiHint').textContent = '接口：' + (API || location.origin);
+  renderLineSpeed();          // ★ 2026-12-05：登录页顺带测两条线路的延迟
 }
-function gotoLogin() { logoutLocal(); location.reload(); }
+
+/* ══ 线路测速（2026-12-05）═════════════════════════════════════
+ * 背景：GH 版默认走 CF（github.io → CF Pages → 源站），源站在 Oracle 云。
+ * 国内网络到 CF 边缘经常抖成 3~45 秒，而直连 8081 只有一跳。
+ *
+ * ★ 为什么不做「全自动切换」：CF 和直连是【两套账号体系】（CF 用 KV 里签发的
+ *   token，直连用它自己的账号密码），token 互不承认。静默切线路会把用户
+ *   踢回登录页，体验更糟。所以这里只测速 + 给建议，点一下才切，并明确提示
+ *   需要重新登录。
+ */
+var LINE_PING = {};           // { cf: ms|null, direct: ms|null, at: ts }
+function pingApi(base) {
+  return new Promise(function (resolve) {
+    var t0 = Date.now();
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var fired = 0;
+    var tid = setTimeout(function () {
+      if (ctl) { try { ctl.abort(); } catch (e) {} }
+      if (!fired) { fired = 1; resolve(null); }
+    }, 5000);
+    var url = (base || '').replace(/\/$/, '') + '/api/auth/state?ping=' + t0;
+    fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.text().then(function () { return r.ok; }); })
+      .then(function (ok) {
+        clearTimeout(tid);
+        if (!fired) { fired = 1; resolve(ok ? (Date.now() - t0) : null); }
+      })
+      .catch(function () {
+        clearTimeout(tid);
+        if (!fired) { fired = 1; resolve(null); }
+      });
+  });
+}
+function fmtMs(v) { return v == null ? '超时' : (v >= 1000 ? (v / 1000).toFixed(1) + 's' : v + 'ms'); }
+
+function renderLineSpeed() {
+  var el = $('apiHint');
+  if (!el) return;
+  var now = Date.now();
+  if (LINE_PING.at && now - LINE_PING.at < 600000 && LINE_PING.cf !== undefined) {
+    paintLineSpeed();
+    return;
+  }
+  el.textContent = '线路测速中…';
+  Promise.all([pingApi(CF_ORIGIN), pingApi(DIRECT_HTTPS)]).then(function (r) {
+    LINE_PING = { cf: r[0], direct: r[1], at: Date.now() };
+    paintLineSpeed();
+  });
+}
+function paintLineSpeed() {
+  var el = $('apiHint');
+  if (!el) return;
+  var cf = LINE_PING.cf, dr = LINE_PING.direct;
+  var cur = (API === DIRECT_HTTPS) ? 'direct' : 'cf';
+  var faster = (cf == null) ? 'direct' : (dr == null ? 'cf' : (dr < cf ? 'direct' : 'cf'));
+  var h = '线路：<a data-line="cf" class="' + (cur === 'cf' ? 'on' : '') + '">CF ' +
+          fmtMs(cf) + '</a> · <a data-line="direct" class="' + (cur === 'direct' ? 'on' : '') + '">直连 ' +
+          fmtMs(dr) + '</a>';
+  if (faster !== cur) h += '<em class="tip">建议切' + (faster === 'direct' ? '直连' : 'CF') + '</em>';
+  el.innerHTML = h;
+  Array.prototype.forEach.call(el.querySelectorAll('a[data-line]'), function (a) {
+    a.onclick = function (e) { e.preventDefault(); switchLine(a.getAttribute('data-line')); };
+  });
+}
+function switchLine(which) {
+  var base = which === 'direct' ? DIRECT_HTTPS : CF_ORIGIN;
+  if (/pages\.dev$/.test(location.hostname) && which === 'cf') base = '';
+  if ((API || '') === base) return;
+  try {
+    localStorage.setItem(LS_API, base);
+    // 两套账号体系，token 必须清掉重登
+    localStorage.removeItem(LS_TOKEN);
+    localStorage.removeItem(LS_KEY);
+  } catch (e) {}
+  $('lgMsg').textContent = '已切到' + (which === 'direct' ? '直连' : 'CF') + '，正在重新加载（需要重新登录）…';
+  setTimeout(function () { location.reload(); }, 700);
+}
 function logoutLocal() {
   TOKEN = ''; APIKEY = '';
   localStorage.removeItem(LS_TOKEN); localStorage.removeItem(LS_KEY);
@@ -284,6 +361,8 @@ $('lgCfg').onclick = function () {
   API = v.trim();
   localStorage.setItem(LS_API, API);
   $('apiHint').textContent = '接口：' + (API || location.origin);
+  LINE_PING = {};             // 手动改过地址，重新测速
+  renderLineSpeed();
 };
 
 /* ── 日期区间 ─────────────────────────────────────────────────────── */

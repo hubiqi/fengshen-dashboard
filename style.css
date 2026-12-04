@@ -427,6 +427,10 @@ td.sc{font-size:11px;color:var(--sub)}
 .login-foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;
   font-size:11px;color:var(--sub)}
 .linkbtn{background:none;border:0;color:var(--blue);font-size:11px;padding:0}
+/* ★ 2026-12-05：登录页线路测速（CF / 直连 延迟 + 一键切换） */
+#apiHint a{color:var(--blue);text-decoration:none;cursor:pointer;font-weight:600}
+#apiHint a.on{color:#ffd479;text-decoration:underline}
+#apiHint em.tip{font-style:normal;color:#ffb84d;margin-left:6px}
 
 .card-head{display:flex;align-items:center;justify-content:space-between;
   position:sticky;top:-18px;background:#fff;padding:4px 0 10px;margin:-4px 0 0;z-index:2}
