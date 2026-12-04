@@ -1073,16 +1073,11 @@ function itemHtml(r) {
       '<div class="nm">' + nm + '</div>' +
     '</div>' +
     dimRow +
-    '<div class="row2 g6">' +
-      '<span>完单 <b>' + num(r.orders) + '</b></span>' +
-      '<span class="sc-cell" title="' + esc(scoreHint()) + '">' + scoreLabel() +
-        ' <b>' + (r.score && r.score.cur != null
-        ? Number(r.score.cur).toFixed(2) : '—') + '</b></span>' +
-      '<span>妥投 <b>' + pct(r.likt) + '</b></span>' +
-      '<span>准时 <b>' + pct(r.t8) + '</b></span>' +
-      '<span>单均复合 <b>' + secVal(r.duration) + '</b></span>' +
-      '<span>不满意 <b>' + pct(r.dissat, 3) + '</b></span>' +
-    '</div>' +
+    // ★★ 2026-12-04（用户「红框那只要趋势图，其他数据不要」）：
+    //   行内那块六格指标（完单/得分/妥投/准时/单均复合/不满意）整个去掉，
+    //   一行只留【名字+站点】和【当前维度值 + 迷你趋势图】。
+    //   原来每行两层信息 + 展开第三层，手机上三行就占满一屏。
+    //   详细口径（分子/分母）仍在展开区的 deepGrid 里，需要时点开看。
     '<div class="row3">' + detailGrid(r) + '</div>' +
   '</div>';
 }

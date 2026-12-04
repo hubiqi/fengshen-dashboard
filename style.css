@@ -204,10 +204,10 @@ td.sc{font-size:11px;color:var(--sub)}
 .item .dimvals .dv.act b{color:var(--blue)}
 .item .mini{flex:1 1 auto;min-width:0;height:30px;display:block;overflow:visible}
 /* ★ 六格指标（row2）默认收起：不收起的话「完单」会和维度行重复一遍。
-   点开这一行才显示完整指标。 */
+   点开这一行才显示完整指标。
+   ★ 2026-12-04：行内六格已整体删除（用户「只要趋势图」），
+     这里只保留「展开时不再隐藏维度行」—— 否则点开就看不见迷你趋势图了。 */
 .item .row2.g6{display:none}
-.item.open .row2.g6{display:grid}
-.item.open .dimrow{display:none}
 /* ★ 名字+站点允许换行（站点名要完整显示，用户 2026-10-06）。
    原来 b 是 nowrap + ellipsis、整行是 flex nowrap，站点一长就挤掉名字。
    现在整行 flex-wrap，站点可换行；名字只在极端窄屏时才省略。 */
