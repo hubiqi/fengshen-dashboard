@@ -220,10 +220,11 @@ function showLogin(needSetup) {
     if (_auto) {
       sessionStorage.removeItem('__lineAuto');
       $('lgMsg').textContent = '已按测速自动切换到' + (_auto === 'direct' ? '直连' : 'CF') +
-        '线路。两条线路的账号是分开的，请用【该线路】的账号登录（首次使用会提示创建）。';
+        '线路（' + (_auto === 'direct' ? '少一跳，通常更快' : '走 CDN') + '）。';
     }
   } catch (e) {}
   renderLineSpeed();          // ★ 2026-12-05：登录页顺带测两条线路的延迟
+  autoPickLine();             // ★ 停在登录页说明没登进去 → 按测速自动挑线路
 }
 
 /* ══ 线路测速（2026-12-05）═════════════════════════════════════
@@ -269,7 +270,7 @@ function lineApi(which) {
 /* 自动选线：只在【未登录】时做，且每次会话最多一次。
  * 判定：另一条线路耗时不到当前的 60% 才切（差距不够大就别折腾用户）。 */
 function autoPickLine() {
-  if (TOKEN && APIKEY) return;                     // 已登录：不动线路
+  // 只在登录页调用（showLogin），此时一定是未登录态；已登录用户不会被切线路。
   try {
     if (sessionStorage.getItem('__linePicked')) return;
     sessionStorage.setItem('__linePicked', '1');
@@ -325,11 +326,11 @@ function switchLine(which) {
   if ((API || '') === base) return;
   try {
     localStorage.setItem(LS_API, base);
-    // 两套账号体系，token 必须清掉重登
-    localStorage.removeItem(LS_TOKEN);
-    localStorage.removeItem(LS_KEY);
+    // ★ 2026-12-05：不清 fs_key —— 两条线路共用同一把 X-Api-Key
+    //   （CF 反代带的 key 与后端 config.json 里的 key 相同，后端只校验 key），
+    //   有 key 就能直接访问数据，不必重新登录。token 是各线路自己的，留着也无害。
   } catch (e) {}
-  $('lgMsg').textContent = '已切到' + (which === 'direct' ? '直连' : 'CF') + '，正在重新加载（需要重新登录）…';
+  $('lgMsg').textContent = '已切到' + (which === 'direct' ? '直连' : 'CF') + '，正在重新加载…';
   setTimeout(function () { location.reload(); }, 700);
 }
 function logoutLocal() {
@@ -392,8 +393,33 @@ $('lgBtn').onclick = function () {
     localStorage.setItem(LS_USER, USER);
     $('lgPwd').value = ''; $('lgPwd2').value = '';
     enterApp();
-  }).catch(function (e) { $('lgMsg').textContent = '✗ ' + e.message; });
+  }).catch(function (e) {
+    var msg = String((e && e.message) || e);
+    $('lgMsg').textContent = '✗ ' + msg;
+    // ★ 网络类失败（不是账号密码错）→ 自动换另一条线路再试
+    if (/Failed to fetch|NetworkError|abort|timeout|网络/i.test(msg)) tryOtherLine();
+  });
 };
+/* 当前线路连不上时，自动换另一条（只换一次，换完重载） */
+function tryOtherLine() {
+  var isDirect = curLine() === 'direct';
+  var other = isDirect ? CF_ORIGIN : DIRECT_HTTPS;
+  var name = isDirect ? 'CF' : '直连';
+  var el = $('lgMsg');
+  if (el) el.textContent = '当前线路连不上，正在试' + name + '…';
+  pingApi(other).then(function (ms) {
+    if (ms == null) {
+      if (el) el.textContent = '两条线路都连不上，请检查网络后重试';
+      return;
+    }
+    var base = other;
+    if (!isDirect && /pages\.dev$/.test(location.hostname)) base = '';
+    try { localStorage.setItem(LS_API, base); } catch (e) {}
+    try { sessionStorage.setItem('__lineAuto', isDirect ? 'cf' : 'direct'); } catch (e) {}
+    if (el) el.textContent = '已切到' + name + '（' + fmtMs(ms) + '），正在重新加载…';
+    setTimeout(function () { location.reload(); }, 800);
+  });
+}
 $('lgCfg').onclick = function () {
   var v = prompt('接口地址（留空 = 同源）', API);
   if (v === null) return;
@@ -3905,8 +3931,8 @@ $('capCancel').onclick = function () {
   //   未登录时先并行测两条线路，另一条明显更快（<60% 耗时）就自动切过去并重载。
   //   · 已登录不自动切：CF 和直连是两套账号体系，token 不通用，切了就等于被踢下线。
   //   · 每次会话只自动选一次（sessionStorage 标记），避免来回 reload。
-  //   · 登录页仍保留手动切换，测速结果也在那儿显示。
-  autoPickLine();
+  //   调用点放在 showLogin() 里 —— 只有真正停在登录页时才选线，
+  //   已登录（能进主界面）的用户不该被动切线路。
   // ★★ 2026-12-04（用户「cf后端你改坏了」）：
   //   CF 边缘偶发挂起（实测 8 次 /api/auth/state 里有 1 次 35 秒无响应），
   //   原来首屏必须先等这次探测成功才进主界面 → 一挂就卡在登录页，
