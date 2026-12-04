@@ -3726,7 +3726,18 @@ $('capCancel').onclick = function () {
     S.quick = (p.get('to') && p.get('to') !== p.get('from')) ? 'range' : 'custom';
     S.from = p.get('from'); S.to = p.get('to') || p.get('from');
   }
-  api('/api/auth/state').then(function (j) {
+  // ★★ 2026-12-04（用户「cf后端你改坏了」）：
+  //   CF 边缘偶发挂起（实测 8 次 /api/auth/state 里有 1 次 35 秒无响应），
+  //   原来首屏必须先等这次探测成功才进主界面 → 一挂就卡在登录页，
+  //   还弹「首次探测超时」，看着像后端坏了。
+  //   现在：本地有 token + key 就直接进主界面，探测改成【后台静默校验】，
+  //   真有会话过期，各业务请求的 401 会自己把用户退回登录页。
+  if (TOKEN && APIKEY) {
+    enterApp();
+    api('/api/auth/state', { timeout: 12000 }).catch(function () { /* 静默 */ });
+    return;
+  }
+  api('/api/auth/state', { timeout: 20000 }).then(function (j) {
     if (j.needSetup) return showLogin(true);
     if (!j.user) return showLogin(false);
     if (TOKEN && APIKEY) return enterApp();
