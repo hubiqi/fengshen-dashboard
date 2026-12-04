@@ -211,6 +211,11 @@ td.sc{font-size:11px;color:var(--sub)}
 @media (min-width:700px){
   .item .mini{height:54px}
   .item .dimrow{margin-top:5px}
+  /* ★ 2026-12-04（用户「电脑版显示明细后上面的趋势图就不要显示了，没必要重复」）：
+     展开的行下面已经有一张占满整行的大趋势图，上面这条迷你图纯属重复。
+     只在宽屏隐藏，手机屏幕小、大图要滑下去才看到，迷你图还是要留着。 */
+  .item.open .dimrow .mini{display:none}
+  .item.open .dimrow{margin-top:2px}
 }
 @media (min-width:1100px){
   .item .mini{height:68px}
