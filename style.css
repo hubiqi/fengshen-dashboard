@@ -32,6 +32,13 @@ h3{font-size:15px;margin:0 0 12px}
   background:rgba(255,255,255,.16);padding:2px 8px;border-radius:999px;
   cursor:default;line-height:1.5}
 .hero-store b{font-weight:600}
+/* ★ 2026-12-04（用户「就算导出失败你也是首页提示呀」）：
+   顶部「N 天未更新」红色药丸。点一下展开是哪几天+原因，再点一下立即补拉。 */
+.hero-gaps{font-size:11.5px;white-space:nowrap;flex:none;cursor:pointer;
+  background:#ff5a5a;color:#fff;padding:2px 9px;border-radius:999px;
+  line-height:1.5;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.hero-gaps:active{transform:scale(.97)}
+.hero-gaps.pulling{background:#f0a020}
 .ghost{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;
   padding:5px 10px;font-size:13px}
 /* ★ hero 上三个图标按钮必须一样大：👥（骑手管理）是 emoji，字形盒比 ↻ / ⚙ 矮，

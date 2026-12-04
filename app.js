@@ -1735,6 +1735,7 @@ function renderList(rows, isMaster) {
   if (_sy > 0 && Math.abs((window.scrollY || 0) - _sy) > 4) {
     try { window.scrollTo(0, _sy); } catch (e) {}
   }
+  mountBigTrends();           // ★ 趋势图按真实容器宽重画，占满整行
   // 选中态：只高亮，【不自动展开】。
 // ★ 之前恢复选中/自动选中首行时都顺手 add('open')，用户没点就被迫看一屏数据，
 //   手机端一个站点就占满整屏（用户反馈「我都没点击怎么默认展开了」）。
@@ -1751,6 +1752,7 @@ function mark(el, expand) {
     el.classList.add('on');
     if (expand) el.classList.add('open');
   }
+  mountBigTrends();           // ★ 刚展开的那行，趋势图按真实宽度重画
 }
   Array.prototype.forEach.call(items, function (el) {
     if (el.getAttribute('data-id') === S.key) el.classList.add('on');
@@ -1913,13 +1915,13 @@ var DIM_METRIC = {
   duration:   { f: 'dur',        rate: false,             label: '复合',   unit: 's' }
 };
 
-function bigTrendSvg(id) {
+function bigTrendInner(id, w) {
   var dd = dimOf(DIM.key);
   var m = DIM_METRIC[dd.k] || { f: dd.f, rate: dd.fmt.indexOf('pct') === 0, label: dd.n, unit: '' };
   var raw = DIM.series[String(id)] || [];
   if (!raw.length) {
-    return '<div class="bigtrend"><div class="bt-empty">' +
-      (DIM.loading ? '加载趋势…' : '该维度暂无逐日数据') + '</div></div>';
+    return '<div class="bt-empty">' +
+      (DIM.loading ? '加载趋势…' : '该维度暂无逐日数据') + '</div>';
   }
   // DIM.series 是单列格式 [{date, val}]，转成 buildTrendSvg 要的 [{date, <field>}]
   var pts = raw.map(function (x) {
@@ -1927,15 +1929,56 @@ function bigTrendSvg(id) {
     o[m.f] = (x.val == null ? null : Number(x.val));
     return o;
   });
-  var host = document.getElementById('list') || document.body;
-  var w = Math.max(320, (host.clientWidth || 360) - 34);   // 减去行内边距
-  var built = buildTrendSvg(pts, m, { width: w, height: 180 });
-  if (!built) return '<div class="bigtrend"><div class="bt-empty">该维度暂无数据</div></div>';
+  var built = buildTrendSvg(pts, m, { width: Math.max(240, w), height: 180 });
+  if (!built) return '<div class="bt-empty">该维度暂无数据</div>';
   var tr = trendRange();
-  return '<div class="bigtrend">' +
-    '<div class="bt-head"><b>' + esc(m.label) + '</b>' +
+  return '<div class="bt-head"><b>' + esc(m.label) + '</b>' +
       '<span>' + pts.length + ' 天 · ' + esc(tr[0]) + ' ~ ' + esc(tr[1]) + '</span></div>' +
-    '<div class="bt-scroll">' + built.svg + '</div></div>';
+    '<div class="bt-scroll">' + built.svg + '</div>';
+}
+
+/* ★★ 2026-12-04（用户「明细趋势图应该要占满全部红框」）：
+ *   原来按 `#list.clientWidth - 34` 估宽度 —— 34 是拍出来的，
+ *   实际扣的是 .item(padding 7px 9px) 18px + .deepTrend(padding 6px 4px 2px) 8px
+ *   + border 2px = 28px，于是右侧永远空着几像素，宽带上来更明显。
+ *   现在改成【先估算渲染、再按真实容器宽度重绘】：
+ *   bigTrendSvg() 只出占位 + 估算版，mountBigTrends() 在真实布局后用
+ *   el.clientWidth 重画一次，SVG 宽度恰好等于可用宽度 → 严丝合缝占满。
+ *   隐藏行（未展开）offsetParent 为 null 直接跳过，展开/缩放时再补画。
+ */
+function bigTrendSvg(id) {
+  var host = document.getElementById('list') || document.body;
+  var w = Math.max(240, (host.clientWidth || 360) - 28);
+  return '<div class="bigtrend" data-btid="' + esc(id) + '">' + bigTrendInner(id, w) + '</div>';
+}
+
+var _btrRaf = 0;
+function mountBigTrends() {
+  if (_btrRaf) return;
+  _btrRaf = requestAnimationFrame(function () {
+    _btrRaf = 0;
+    var els = document.querySelectorAll('.bigtrend[data-btid]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el.offsetParent) continue;          // 未展开的行先不画
+      var w = el.clientWidth;
+      if (!w) continue;
+      if (el.__w != null && Math.abs(el.__w - w) < 2) continue;
+      el.__w = w;
+      el.innerHTML = bigTrendInner(el.getAttribute('data-btid'), w);
+    }
+  });
+}
+if (typeof window !== 'undefined') {
+  var _rzT = 0;
+  window.addEventListener('resize', function () {
+    clearTimeout(_rzT);
+    _rzT = setTimeout(function () {
+      Array.prototype.forEach.call(document.querySelectorAll('.bigtrend[data-btid]'),
+        function (x) { x.__w = null; });
+      mountBigTrends();
+    }, 180);
+  });
 }
 
 /* 迷你趋势图：每天一个点，可看出逐日走势 */
@@ -2785,6 +2828,7 @@ function loadState() {
     if ((j.pulling || []).length) st.push('正在拉取 ' + j.pulling.length + ' 天');
     $('heroState').textContent = st.join(' · ');
     renderStore(j.storage);
+    renderGaps(j.gaps);
     if (!$('pFrom').value) { $('pFrom').value = have[0] || today(); $('pTo').value = today(); }
     return j;
   }).catch(function (e) { $('heroState').textContent = '后端不可用：' + e.message; });
@@ -2808,6 +2852,61 @@ function renderStore(sg) {
   for (var k in R) { if (R[k]) other.push(k + ' ' + fmtNumShort(R[k])); }
   if (other.length) rows.push('其它表：' + other.join(' · '));
   el.title = rows.join('\n');
+}
+
+/* ★ 2026-12-04（用户「就算导出失败你也是首页提示呀」）：
+ * 顶部「⚠ N 天未更新」红色药丸。
+ * 第一下点：把「哪几天 / 什么原因」摊开在 heroSub 上；
+ * 第二下点：立即按这些日期补拉（后端 /api/pull 支持 dates 清单）。
+ * 今天的失败不算缺口（数据还在长），只提示历史日期。 */
+var GAP_LIST = [];
+function renderGaps(gaps) {
+  var el = $('heroGaps');
+  if (!el) return;
+  var list = (gaps || []).filter(function (g) { return !g.isToday; });
+  GAP_LIST = list;
+  el.classList.remove('pulling');
+  if (!list.length) { el.hidden = true; el.innerHTML = ''; el.onclick = null; return; }
+  el.hidden = false;
+  el.__armed = false;
+  el.innerHTML = '⚠ ' + list.length + ' 天未更新';
+  el.title = list.map(function (g) {
+    return g.date + ' · ' + (g.status || '?') +
+      (g.rows ? ' · ' + g.rows + ' 行' : '') + (g.msg ? ' · ' + g.msg : '');
+  }).join('\n');
+  el.onclick = function () {
+    if (!el.__armed) {
+      el.__armed = true;
+      var subs = list.slice(0, 6).map(function (g) {
+        return g.date + '（' + (g.source === 'assess' ? '考核' : '运单') +
+          ' ' + (g.rows || 0) + ' 行' + (g.msg ? '，' + String(g.msg).slice(0, 30) : '') + '）';
+      });
+      if (list.length > 6) subs.push('等 ' + list.length + ' 天');
+      $('heroSub').textContent = '未更新：' + subs.join('；') + ' —— 再点一次立即补拉';
+      clearTimeout(el.__t);
+      el.__t = setTimeout(function () {
+        el.__armed = false;
+        if (!NEWDATA) { loadAll(); }
+      }, 8000);
+      return;
+    }
+    el.__armed = false;
+    el.classList.add('pulling');
+    el.textContent = '补拉中…';
+    var ds = list.map(function (g) { return g.date; }).sort();
+    api('/api/pull', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dates: ds, acct: ACCT, force: true })
+    }).then(function (j) {
+      if (!j.ok && j.error) { $('heroSub').textContent = '✗ ' + j.error; return; }
+      $('heroSub').textContent = '已提交补拉 ' + ds.length + ' 天（' + ds[0] + ' ~ ' + ds[ds.length - 1] + '）…';
+      if (typeof pollProgress === 'function') pollProgress();
+    }).catch(function (e) {
+      el.classList.remove('pulling');
+      el.textContent = '⚠ ' + list.length + ' 天未更新';
+      $('heroSub').textContent = '✗ ' + e.message;
+    });
+  };
 }
 
 /* ── 今日数据同步：进度条 + 明细 + 百分比 ──────────────────────────── */
@@ -3879,7 +3978,9 @@ function hrRender() {
   var cards = [
     ['在职骑手', hrNum(s.onJob), '人', '名册总数 ' + hrNum(s.total) + ' 人（含已离职）'],
     ['本月入职', hrNum(s.joinedThisMonth), '人',
-     '本月离职 ' + hrNum(s.leftThisMonth) + ' 人 · 三方入职 ' + hrNum(m.hires) +
+     '本月离职 ' + hrNum(s.leftThisMonth) + ' 人' +
+     (d.leave ? '（近30天自离 ' + hrNum(d.leave.selfQuit) + ' 人）' : '') +
+     ' · 三方入职 ' + hrNum(m.hires) +
      ' 人 · 离职骑手 ' + hrNum(s.leftTotal) + ' 人'],
     ['本月线索', hrNum(m.leads), '条',
      '三方人资 · 面试 ' + hrNum(m.interviews) + ' · 入职 ' + hrNum(m.hires)],
@@ -3906,6 +4007,8 @@ function hrRender() {
   $('hrMeta').innerHTML = '名册同步：' + hrAgo(sy.staff && sy.staff.ageSec) +
     (sy.staff && sy.staff.msg ? ' <span class="r">' + esc(sy.staff.msg) + '</span>' : '') +
     ' · 招聘明细同步：' + hrAgo(sy.recruit && sy.recruit.ageSec) +
+    ' · 离职名单同步：' + hrAgo(sy.leave && sy.leave.ageSec) +
+    (sy.leave && sy.leave.msg ? ' <span class="r">' + esc(sy.leave.msg) + '</span>' : '') +
     (rng.rangeFrom ? ' · 明细区间 ' + esc(rng.rangeFrom) + '~' + esc(rng.rangeTo) +
       '（卡片=本月）' : '') +
     (sy.recruit && sy.recruit.msg ? ' <span class="r">' + esc(sy.recruit.msg) + '</span>' : '');
