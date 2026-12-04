@@ -214,6 +214,15 @@ function showLogin(needSetup) {
   var lu = $('lgUser');
   if (lu && !lu.value) lu.value = localStorage.getItem(LS_USER) || USER || '';
   $('apiHint').textContent = '接口：' + (API || location.origin);
+  // ★ 自动选线刚切过 → 明确告诉用户这是哪条线路、要用哪套账号
+  try {
+    var _auto = sessionStorage.getItem('__lineAuto');
+    if (_auto) {
+      sessionStorage.removeItem('__lineAuto');
+      $('lgMsg').textContent = '已按测速自动切换到' + (_auto === 'direct' ? '直连' : 'CF') +
+        '线路。两条线路的账号是分开的，请用【该线路】的账号登录（首次使用会提示创建）。';
+    }
+  } catch (e) {}
   renderLineSpeed();          // ★ 2026-12-05：登录页顺带测两条线路的延迟
 }
 
@@ -250,6 +259,36 @@ function pingApi(base) {
   });
 }
 function fmtMs(v) { return v == null ? '超时' : (v >= 1000 ? (v / 1000).toFixed(1) + 's' : v + 'ms'); }
+
+function curLine() { return (API === DIRECT_HTTPS) ? 'direct' : 'cf'; }
+function lineApi(which) {
+  if (which === 'direct') return DIRECT_HTTPS;
+  return /pages\.dev$/.test(location.hostname) ? '' : CF_ORIGIN;
+}
+
+/* 自动选线：只在【未登录】时做，且每次会话最多一次。
+ * 判定：另一条线路耗时不到当前的 60% 才切（差距不够大就别折腾用户）。 */
+function autoPickLine() {
+  if (TOKEN && APIKEY) return;                     // 已登录：不动线路
+  try {
+    if (sessionStorage.getItem('__linePicked')) return;
+    sessionStorage.setItem('__linePicked', '1');
+  } catch (e) { return; }
+  Promise.all([pingApi(CF_ORIGIN), pingApi(DIRECT_HTTPS)]).then(function (r) {
+    LINE_PING = { cf: r[0], direct: r[1], at: Date.now() };
+    var cf = r[0], dr = r[1], cur = curLine(), best = null;
+    if (cf != null && dr != null) {
+      if (dr < cf * 0.6) best = 'direct';
+      else if (cf < dr * 0.6) best = 'cf';
+    } else if (cf == null && dr != null) best = 'direct';
+    else if (dr == null && cf != null) best = 'cf';
+    if (!best || best === cur) { paintLineSpeed(); return; }
+    try { localStorage.setItem(LS_API, lineApi(best)); } catch (e) {}
+    // 未登录时切线路不需要清凭证（本来就没有），直接重载生效
+    try { sessionStorage.setItem('__lineAuto', best); } catch (e) {}
+    location.reload();
+  });
+}
 
 function renderLineSpeed() {
   var el = $('apiHint');
@@ -3862,6 +3901,12 @@ $('capCancel').onclick = function () {
     S.quick = (p.get('to') && p.get('to') !== p.get('from')) ? 'range' : 'custom';
     S.from = p.get('from'); S.to = p.get('to') || p.get('from');
   }
+  // ★★ 2026-12-05（用户「改为自动选择接口吧，根据测速」）：
+  //   未登录时先并行测两条线路，另一条明显更快（<60% 耗时）就自动切过去并重载。
+  //   · 已登录不自动切：CF 和直连是两套账号体系，token 不通用，切了就等于被踢下线。
+  //   · 每次会话只自动选一次（sessionStorage 标记），避免来回 reload。
+  //   · 登录页仍保留手动切换，测速结果也在那儿显示。
+  autoPickLine();
   // ★★ 2026-12-04（用户「cf后端你改坏了」）：
   //   CF 边缘偶发挂起（实测 8 次 /api/auth/state 里有 1 次 35 秒无响应），
   //   原来首屏必须先等这次探测成功才进主界面 → 一挂就卡在登录页，
