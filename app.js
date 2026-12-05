@@ -2907,6 +2907,10 @@ function loadHome(force) {
       }
       HOME.data = j;
       renderHome(j);
+      // 超时预警：只读服务端缓存（绝不在首页请求里跑长轮询）
+      api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) : ''))
+        .then(function (a) { HOME.alerts = a; renderAlerts(a); })
+        .catch(function () {});
     })
     .catch(function (e) {
       HOME.loading = false;
@@ -2930,11 +2934,66 @@ function _money(v) {
   return Number(v).toLocaleString('zh-CN');
 }
 
+/* ★ 2026-12-05：实时超时预警（T0）。数据来自调度台长轮询，
+   服务端每 55 秒刷一次，前端只读缓存 —— 所以这里是"秒回"，
+   点「刷新」才会同步跑一次（约 8 秒）。 */
+function renderAlerts(a) {
+  var host = document.getElementById('hmAlerts');
+  if (!host) return;
+  if (!a || a.ok === false) {
+    host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3>' +
+      '<span class="go" onclick="alertsForce()">刷新</span></div>' +
+      '<div class="hm-row"><span class="lbl">' +
+      esc((a && (a.warn || a.err)) || '未就绪') + '</span></div></section>';
+    return;
+  }
+  var risk = a.risk || [];
+  var head = '<div class="hm-head"><h3>实时超时预警' +
+    (a.total ? '<span class="hint">在途 ' + a.total + ' 单</span>' : '') +
+    '</h3><span class="go" onclick="alertsForce()">刷新</span></div>';
+  if (!risk.length) {
+    host.innerHTML = '<section class="hm-sec">' + head +
+      '<div class="hm-row"><span class="lbl">' + (a.total ? '暂无即将超时的单' : '暂无在途订单') +
+      '</span><span class="val">正常</span></div></section>';
+    return;
+  }
+  var rows = risk.slice(0, 6).map(function (r) {
+    var m = r.leftMin;
+    var cls = m <= 3 ? 'down' : '';
+    return '<div class="hm-row ' + (m <= 3 ? 'warn' : '') + '">' +
+      '<span class="lbl">' + esc(r.knight || '—') +
+      (r.tags && r.tags.indexOf('gjz') >= 0 ? ' <em>高笔</em>' : '') + '</span>' +
+      '<span class="val ' + cls + '">' + (m < 1 ? '不到1' : Math.round(m)) + ' 分钟</span></div>';
+  }).join('');
+  host.innerHTML = '<section class="hm-sec">' + head +
+    '<div class="hm-row ' + (risk[0].leftMin <= 3 ? 'warn' : '') + '">' +
+    '<span class="lbl">即将超时</span><span class="val">' + risk.length + ' 单</span></div>' +
+    rows +
+    (risk.length > 6 ? '<div class="hm-row"><span class="lbl">其余 ' + (risk.length - 6) +
+      ' 单</span><span class="val">见运营明细</span></div>' : '') +
+    '</section>';
+}
+
+function alertsForce() {
+  var host = document.getElementById('hmAlerts');
+  if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3></div>' +
+    '<div class="hm-row"><span class="lbl">正在从调度台取数…（约 8 秒）</span></div></section>';
+  api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) + '&force=1' : '?force=1'))
+    .then(function (a) { renderAlerts(a); })
+    .catch(function (e) {
+      if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3></div>' +
+        '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 60)) + '</span></div></section>';
+    });
+}
+
 function renderHome(j) {
   var box = $('homeView');
   if (!box) return;
   var t = j.q_today, y = j.q_yday;
   var h = '';
+
+  /* ⓪ 实时超时预警（最紧急，放最前；由 renderAlerts 填充） */
+  h += '<div id="hmAlerts"></div>';
 
   /* ① 今日核心 4 数（今日实时；昨天做环比） */
   h += '<section class="hm-sec" data-go="ops">' +
@@ -3022,6 +3081,7 @@ function renderHome(j) {
   }
 
   box.innerHTML = h;
+  if (HOME.alerts) renderAlerts(HOME.alerts);
   box.querySelectorAll('[data-go]').forEach(function (el) {
     el.onclick = function (ev) {
       ev.stopPropagation();
