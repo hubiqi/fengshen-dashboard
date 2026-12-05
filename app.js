@@ -2960,9 +2960,17 @@ function renderAlerts(a) {
   var rows = risk.slice(0, 6).map(function (r) {
     var m = r.leftMin;
     var cls = m <= 3 ? 'down' : '';
+    // ★ 2026-12-05：带报备的单标出原因（商户出货慢等），商家责任的用不同语气
+    var rp = (r.report && r.report.length) ? r.report[0] : null;
+    var tag = '';
+    if (rp) {
+      tag = ' <em class="' + (r.blame === 'shop' ? 'rp-shop' : 'rp-kn') + '">' +
+        esc(rp.reason || '报备') + '</em>';
+    } else if (r.tags && r.tags.indexOf('gjz') >= 0) {
+      tag = ' <em>高笔</em>';
+    }
     return '<div class="hm-row ' + (m <= 3 ? 'warn' : '') + '">' +
-      '<span class="lbl">' + esc(r.knight || '—') +
-      (r.tags && r.tags.indexOf('gjz') >= 0 ? ' <em>高笔</em>' : '') + '</span>' +
+      '<span class="lbl">' + esc(r.knight || '—') + tag + '</span>' +
       '<span class="val ' + cls + '">' + (m < 1 ? '不到1' : Math.round(m)) + ' 分钟</span></div>';
   }).join('');
   host.innerHTML = '<section class="hm-sec">' + head +

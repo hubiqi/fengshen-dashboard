@@ -1021,3 +1021,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,
 .mx-gray{color:#b6bcc6}
 .mx-tbl tr.mx-tot td{background:#f7f9fc;font-weight:700;border-top:2px solid #cfd6e0}
 .mx-tbl tr.mx-tot td.mx-n{background:#f7f9fc}
+
+/* 超时预警里的报备标签：商家责任灰蓝（不是骑手的锅），骑手责任偏红 */
+.hm-row .lbl em.rp-shop{color:#1a6fb5;background:#e8f2fb;border-radius:4px;
+  padding:0 4px;font-size:10.5px}
+.hm-row .lbl em.rp-kn{color:#b3541a;background:#fdeee3;border-radius:4px;
+  padding:0 4px;font-size:10.5px}
