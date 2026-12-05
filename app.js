@@ -3377,6 +3377,7 @@ function loadState() {
     st.push('已缓存 ' + have.length + ' 天' + (have.length ? '（最新 ' + have[have.length - 1] + '）' : ''));
     if ((j.pulling || []).length) st.push('正在拉取 ' + j.pulling.length + ' 天');
     $('heroState').textContent = st.join(' · ');
+    window._lastBackup = j.backup || null;
     renderStore(j.storage);
     renderGaps(j.gaps);
     if (!$('pFrom').value) { $('pFrom').value = have[0] || today(); $('pTo').value = today(); }
@@ -3393,6 +3394,12 @@ function renderStore(sg) {
   var mb = sg.mb >= 1024 ? (sg.mb / 1024).toFixed(2) + ' GB' : (sg.mb.toFixed(1) + ' MB');
   var parts = ['占用 <b>' + mb + '</b>'];
   if (sg.waybill) parts.push('运单 <b>' + fmtNumShort(sg.waybill) + '</b>');
+  // ★ 2026-12-05：对象存储备份用量（后端查 rclone，缓存 30 分钟；没有就跳过）
+  var bk = window._lastBackup;
+  if (bk && bk.bytes) {
+    var bmb = bk.mb >= 1024 ? (bk.mb / 1024).toFixed(2) + ' GB' : bk.mb.toFixed(0) + ' MB';
+    parts.push('备份 <b>' + bmb + '</b>');
+  }
   el.innerHTML = parts.join(' · ');
   var rows = [];
   if (sg.from || sg.to) rows.push('运单区间 ' + (sg.from || '?') + ' ~ ' + (sg.to || '?') +
@@ -3401,6 +3408,13 @@ function renderStore(sg) {
   var R = sg.rows || {};
   for (var k in R) { if (R[k]) other.push(k + ' ' + fmtNumShort(R[k])); }
   if (other.length) rows.push('其它表：' + other.join(' · '));
+  var bk2 = window._lastBackup;
+  if (bk2 && bk2.bytes) {
+    rows.push('对象存储备份 ' + bk2.mb.toFixed(0) + ' MB / ' + bk2.quotaGb + ' GB 额度（' +
+      (bk2.pct == null ? '?' : bk2.pct) + '%）· ' + bk2.count + ' 个文件');
+    if (bk2.days && bk2.days.length)
+      rows.push('快照日期：' + bk2.days.join('、'));
+  }
   el.title = rows.join('\n');
 }
 
