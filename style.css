@@ -25,13 +25,25 @@ h3{font-size:15px;margin:0 0 12px}
 .hero-top{display:flex;align-items:center;justify-content:space-between}
 .hero-sub{font-size:12px;opacity:.9;margin-top:6px;line-height:1.4}
 /* ★ 2026-12-04（用户要求）：数据区间右侧显示「占用存储」 */
-.hero-sub-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;
-  margin-top:6px}
-.hero-sub-row .hero-sub{margin-top:0;flex:1;min-width:0}
-.hero-store{font-size:11.5px;opacity:.82;white-space:nowrap;flex:none;
-  background:rgba(255,255,255,.16);padding:2px 8px;border-radius:999px;
-  cursor:default;line-height:1.5}
+/* ★ 2026-12-05（用户「手机版完全可以一个信息一行」）：
+   原来是横排 justify-between，手机上「数据区间 2026-12-05 · 整商」被挤成
+   「2026-12-」换行「05 · 整商」，右边那串占用又贴着边上。
+   改成纵向栈：一行一个信息，各自占满整行，不再互相挤压。 */
+.hero-sub-row{display:flex;flex-direction:column;align-items:flex-start;gap:5px;
+  margin-top:7px}
+.hero-sub-row .hero-sub{margin-top:0;width:100%;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.hero-store{font-size:11.5px;opacity:.82;white-space:nowrap;flex:none;max-width:100%;
+  background:rgba(255,255,255,.14);padding:3px 9px;border-radius:999px;
+  cursor:default;line-height:1.5;overflow:hidden;text-overflow:ellipsis}
 .hero-store b{font-weight:600}
+
+/* 桌面：宽屏才恢复左右并排（信息不挤） */
+@media (min-width:700px){
+  .hero-sub-row{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:10px}
+  .hero-sub-row .hero-sub{width:auto;flex:1;min-width:0}
+  .hero-store{margin-left:auto}
+}
 /* ★ 2026-12-04（用户「就算导出失败你也是首页提示呀」）：
    顶部「N 天未更新」红色药丸。点一下展开是哪几天+原因，再点一下立即补拉。 */
 .hero-gaps{font-size:11.5px;white-space:nowrap;flex:none;cursor:pointer;
@@ -245,9 +257,10 @@ td.sc{font-size:11px;color:var(--sub)}
    ★ 2026-12-04（用户要求）：放到页面【最上面】。
      不用 fixed 悬浮（会遮住标题栏），改成 hero 上方的一行胶囊，
      出现时把内容往下推一点，不挡住任何东西。 */
+/* ★ 2026-12-05（用户「更新按钮可以放中间不」）：居中，不再贴右边 */
 .newdata{display:flex;align-items:center;gap:8px;background:#111827;color:#fff;
   font-size:12px;padding:7px 10px 7px 14px;border-radius:999px;
-  width:max-content;max-width:calc(100% - 24px);margin:8px 12px 0 auto;
+  width:max-content;max-width:calc(100% - 24px);margin:8px auto 0;
   box-shadow:0 4px 14px rgba(17,24,39,.22)}
 .newdata button{background:#1f6feb;color:#fff;border:0;border-radius:999px;
   font-size:12px;padding:5px 12px;font-weight:600}

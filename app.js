@@ -3381,7 +3381,7 @@ function loadState() {
   api('/api/status' + aq).then(function (j) {
     var have = j.cachedDates || [];
     var st = [];
-    st.push(j.hasCookie ? '登录态 ✓' : '登录态 ✗（去 ⚙ 登录）');
+    if (!j.hasCookie) st.push('登录态 ✗（去 ⚙ 登录）');
     st.push('已缓存 ' + have.length + ' 天' + (have.length ? '（最新 ' + have[have.length - 1] + '）' : ''));
     if ((j.pulling || []).length) st.push('正在拉取 ' + j.pulling.length + ' 天');
     $('heroState').textContent = st.join(' · ');
