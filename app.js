@@ -3003,36 +3003,31 @@ function renderHome(j) {
   /* ⓪ 实时超时预警（最紧急，放最前；由 renderAlerts 填充） */
   h += '<div id="hmAlerts"></div>';
 
-  /* ① 今日核心 4 数（今日实时）
-     ★ 2026-12-06（用户「这里的数据不是重复显示了么」）：
-     原来每格下面挂一串「昨日 10,191 / 昨日 10s」，跟下面整张「昨日」卡片一字不差。
-     而且那是【半天 vs 全天】的对比 —— 9 点半的 526 单比昨日全天 10,191 单，
-     挂个 ↓1.46pp 的红箭头纯属吓人，不代表变差。
-     现在今日卡只报今日自己的数，头部写「截至 HH:MM」，昨日一律看下面那张卡。 */
+  /* ① 今日 + 昨日 合并成一张卡
+     ★ 2026-12-06（用户「我是要这两个合并显示呀。只保留第一张卡片就好」）：
+     原来是「今日」和「昨日」两张卡并排，同一批指标显示两遍 —— 完单 526 下面挂
+     「昨日 10,191」，再往下整张卡又写一遍 10,191，纯属重复。
+     现在一张卡：每格大数是今日实时，底下小字是昨日同指标，一眼就能比。 */
   var _now = new Date();
   var _hhmm = ('0' + _now.getHours()).slice(-2) + ':' + ('0' + _now.getMinutes()).slice(-2);
-  h += '<section class="hm-sec" data-go="ops">' +
-    '<div class="hm-head"><h3>今日 ' + esc(j.today) + ' <span class="hint" style="font-weight:400">截至 ' + _hhmm + '</span></h3>' +
-    '<span class="go" data-go="ops">运营明细 ›</span></div>';
-  h += '<div class="hm-big">';
-  h += '<div class="hm-cell"><div class="k">完单</div><div class="v">' + num(t && t.orders) + '</div></div>';
-  h += '<div class="hm-cell"><div class="k">准时率</div><div class="v">' + pct(t && t.t8, 1) + '</div></div>';
-  h += '<div class="hm-cell"><div class="k">妥投率</div><div class="v">' + pct(t && t.likt, 1) + '</div></div>';
-  h += '<div class="hm-cell"><div class="k">单均复合</div><div class="v">' +
-       (t && t.duration != null ? Number(t.duration).toFixed(0) : '—') + '<small>s</small>' + '</div></div>';
-  h += '</div></section>';
-
-  /* ② 昨天（完整考核口径） */
-  if (y) {
-    h += '<section class="hm-sec"><div class="hm-head"><h3>昨日 ' + esc(j.yesterday) +
-      ' <span class="hint" style="font-weight:400">考核口径</span></h3></div>' +
-      '<div class="hm-big">' +
-      '<div class="hm-cell"><div class="k">完单</div><div class="v">' + num(y.orders) + '</div></div>' +
-      '<div class="hm-cell"><div class="k">准时率</div><div class="v">' + pct(y.t8, 1) + '</div></div>' +
-      '<div class="hm-cell"><div class="k">妥投率</div><div class="v">' + pct(y.likt, 1) + '</div></div>' +
-      '<div class="hm-cell"><div class="k">不满率</div><div class="v">' + pct(y.dissat, 3) + '</div></div>' +
-      '</div></section>';
+  function cell(k, v, yv, small) {
+    return '<div class="hm-cell"><div class="k">' + k + '</div>' +
+      '<div class="v">' + v + (small ? '<small>' + small + '</small>' : '') + '</div>' +
+      '<div class="d">' + (yv ? '昨日 ' + yv : '') + '</div></div>';
   }
+  h += '<section class="hm-sec" data-go="ops">' +
+    '<div class="hm-head"><h3>今日 ' + esc(j.today) +
+    ' <span class="hint" style="font-weight:400">截至 ' + _hhmm + '</span></h3>' +
+    '<span class="go" data-go="ops">运营明细 ›</span></div>';
+  h += '<div class="hm-big hm-big6">';
+  h += cell('完单', num(t && t.orders), y ? num(y.orders) : '');
+  h += cell('准时率', pct(t && t.t8, 1), y ? pct(y.t8, 1) : '');
+  h += cell('妥投率', pct(t && t.likt, 1), y ? pct(y.likt, 1) : '');
+  h += cell('不满率', pct(t && t.dissat, 3), y ? pct(y.dissat, 3) : '');
+  h += cell('单均复合', (t && t.duration != null ? Number(t.duration).toFixed(0) : '—'), 
+            (y && y.duration != null ? Number(y.duration).toFixed(0) + 's' : ''), 's');
+  h += cell('出勤骑手', num(t && t.riders), y ? num(y.riders) : '', '人');
+  h += '</div></section>';
 
   /* ③ 财务 */
   if (j.fin) {

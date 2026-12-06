@@ -78,14 +78,18 @@ body.view-ops  #homeView{display:none}
 .hm-head .go{font-size:11.5px;color:var(--blue);cursor:pointer;flex:none}
 
 /* 今日主数字：一眼看到 4 个核心 */
+/* ★ 2026-12-06：今日+昨日合并成一张 6 格卡（完单/准时率/妥投率/不满率/单均复合/出勤骑手） */
 .hm-big{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.hm-big.hm-big6{grid-template-columns:repeat(2,1fr)}
+@media (min-width:560px){.hm-big.hm-big6{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:900px){.hm-big.hm-big6{grid-template-columns:repeat(6,1fr)}}
 @media (max-width:380px){.hm-big{grid-template-columns:repeat(2,1fr)}}
 .hm-cell{background:#f7f9fc;border-radius:9px;padding:9px 10px}
 .hm-cell .k{font-size:11px;color:var(--sub);white-space:nowrap}
 .hm-cell .v{font-size:19px;font-weight:680;color:var(--fg);margin-top:1px;
   letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .hm-cell .v small{font-size:11px;font-weight:500;color:var(--sub);margin-left:1px}
-.hm-cell .d{font-size:11px;margin-top:1px;color:var(--sub)}
+.hm-cell .d{font-size:10.5px;margin-top:2px;color:var(--sub);opacity:.9}
 .hm-cell .d.up{color:#0f9960}
 .hm-cell .d.down{color:#d93a3a}
 
