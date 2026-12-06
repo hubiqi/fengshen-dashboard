@@ -3006,109 +3006,43 @@ function renderAlerts(a) {
 
 function alertsForce() {
   var host = document.getElementById('hmAlerts');
-  if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3></div>' +
-    '<div class="hm-row"><span class="lbl">正在从调度台取数…（约 8 秒）</span></div></section>';
+  // ★ 2026-12-06（用户「点击刷新怎么要很久才出现新数据」）：
+  //   原来是整块变「正在取数…」，盯着空白等 5~10 秒，像卡死。
+  //   现在先把已有列表原样留在屏幕上，只在右上角挂个跳动的计时，
+  //   新数据回来再整体替换 —— 用户随时有内容看。
+  if (HOME.alerts && HOME.alerts.ok) {
+    renderAlerts(HOME.alerts);
+  } else {
+    host.innerHTML = '<section class="hm-sec"><div class="hm-head">' +
+      '<h3>实时超时预警</h3><span class="go" id="alertsTimer">更新中 0.0s</span></div>' +
+      '<div class="hm-row"><span class="lbl">正在取最新数据…</span></div></section>';
+  }
+  var g = host.querySelector('.go');
+  if (g) { g.textContent = '更新中 0.0s'; g.removeAttribute('onclick'); }
+  var _t0 = Date.now();
+  if (window._alertsTick) clearInterval(window._alertsTick);
+  window._alertsTick = setInterval(function () {
+    var el = host.querySelector('.go');
+    if (el && el.textContent.indexOf('更新中') === 0) {
+      el.textContent = '更新中 ' + ((Date.now() - _t0) / 1000).toFixed(1) + 's';
+    }
+  }, 100);
+
+  function done() {
+    if (window._alertsTick) { clearInterval(window._alertsTick); window._alertsTick = null; }
+  }
   api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) + '&force=1' : '?force=1'))
-    .then(function (a) { renderAlerts(a); })
+    .then(function (a) {
+      done();
+      HOME.alerts = a;
+      renderAlerts(a);
+    })
     .catch(function (e) {
-      if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3></div>' +
+      done();
+      if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3>' +
+        '<span class="go" onclick="alertsForce()">刷新</span></div>' +
         '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 60)) + '</span></div></section>';
     });
-}
-
-/* ★ 2026-12-06：运单详情弹窗（预警列表点开） */
-function openOrder(tid) {
-  var m = $('ordModal');
-  if (!m || !tid) return;
-  m.hidden = false;
-  $('ordTitle').textContent = '运单 ' + tid;
-  $('ordBody').innerHTML = '<div class="hint">加载中…</div>';
-  api('/api/order?trackingId=' + encodeURIComponent(tid) +
-      (ACCT ? '&acct=' + q(ACCT) : ''))
-    .then(function (j) {
-      if (!j || !j.ok) {
-        $('ordBody').innerHTML = '<div class="hint">' +
-          esc((j && (j.err || j.error)) || '取不到详情') + '</div>';
-        return;
-      }
-      var h = '<div class="ord-kv">';
-      function kv(k, v, cls) {
-        if (!v) return '';
-        return '<div class="ord-line"><span class="k">' + k + '</span>' +
-          '<span class="v' + (cls ? ' ' + cls : '') + '">' + esc(v) + '</span></div>';
-      }
-      var now = Math.floor(Date.now() / 1000);
-      var left = j.predictAt ? Math.round((j.predictAt - now) / 60) : null;
-      h += kv('骑手', j.knight || '—');
-      h += kv('商家', j.merchant);
-      h += kv('商家地址', j.merchantAddr);
-      h += kv('客户', j.customer);
-      h += kv('送货地址', j.customerAddr);
-      if (j.items && j.items.length) {
-        h += kv('商品', j.items.map(function (x) {
-          return (x.name || '') + (x.qty > 1 ? '×' + x.qty : '');
-        }).join('、').slice(0, 60));
-      }
-      if (left !== null) {
-        h += '<div class="ord-line"><span class="k">预计送达</span>' +
-          '<span class="v ' + (left <= 3 ? 'down' : '') + '">' +
-          (left > 0 ? '还有 ' + left + ' 分钟' : '已超时 ' + (-left) + ' 分钟') +
-          '</span></div>';
-      }
-      h += kv('备注', j.remark);
-      h += '</div>';
-      if (j.events && j.events.length) {
-        h += '<div class="ord-events"><h4>时间线</h4>';
-        j.events.forEach(function (e) {
-          var t = e.ts ? new Date(e.ts * 1000) : null;
-          var hh = t ? ('0' + t.getHours()).slice(-2) + ':' +
-            ('0' + t.getMinutes()).slice(-2) : '';
-          h += '<div class="ord-ev"><span class="t">' + hh + '</span>' +
-            '<span class="n">' + esc(e.name || '') + '</span>' +
-            (e.who ? '<span class="w">' + esc(e.who) + '</span>' : '') + '</div>';
-        });
-        h += '</div>';
-      }
-      $('ordBody').innerHTML = h;
-    })
-    .catch(function (e) {
-      $('ordBody').innerHTML = '<div class="hint">' + esc(String(e).slice(0, 80)) + '</div>';
-    });
-}
-
-/* ★ 2026-12-06：违规单明细弹窗（坏单 / 申诉） */
-function openVio() {
-  var m = $('vioModal');
-  if (!m) return;
-  m.hidden = false;
-  $('vioMeta').textContent = '加载中…';
-  $('vioTbl').innerHTML = '';
-  api('/api/violation?range=3&limit=300' + (ACCT ? '&acct=' + q(ACCT) : ''))
-    .then(function (j) {
-      if (!j.ok) { $('vioMeta').textContent = j.error || '加载失败'; return; }
-      var d = j.d3 || {}, rows = j.list || [];
-      var top = (HOME.data && HOME.data.vioTop) || [];
-      var topTxt = top.length ? ' ｜ 被罚最多：' +
-        top.slice(0, 3).map(function (t) { return t.rider + '(' + t.n + ')'; }).join('、') : '';
-      $('vioMeta').textContent = '近 3 天 ' + (d.n || 0) + ' 单 · 涉及 ' +
-        (d.amount || 0) + ' 元 · 待申诉 ' + (d.appealable || 0) +
-        ' · 申诉中 ' + (d.appealing || 0) + ' · 成功 ' + (d.success || 0) +
-        ' · 失败 ' + (d.failed || 0) + topTxt;
-      var h = '<tr><th>时间</th><th>骑手</th><th>站点</th><th>原因</th>' +
-        '<th>申诉</th><th>剩余</th><th>金额</th></tr>';
-      rows.forEach(function (r) {
-        var t = (r.time || '').replace('T', ' ').slice(5, 16);
-        var cls = r.appeal === 10 ? 'style="color:#c2410c;font-weight:600"' : '';
-        h += '<tr><td>' + esc(t) + '</td><td>' + esc(r.rider || '') + '</td>' +
-          '<td>' + esc((r.team || '').replace('-UB', '')) + '</td>' +
-          '<td title="' + esc(r.reason || '') + '">' + esc((r.reason || '').slice(0, 22)) + '</td>' +
-          '<td ' + cls + '>' + esc(r.appealName || '') + '</td>' +
-          '<td ' + cls + '>' + esc(r.appeal === 10 ? (r.expire || '') : '') + '</td>' +
-          '<td>' + (r.amount ? r.amount + ' 元' : '') + '</td></tr>';
-      });
-      $('vioTbl').innerHTML = h;
-    })
-    .catch(function (e) { $('vioMeta').textContent = String(e).slice(0, 80); });
 }
 
 function renderHome(j) {
