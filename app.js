@@ -2977,31 +2977,47 @@ function renderAlerts(a) {
       '商家 <b style="color:#1a6fb5">' + rp.shop + '</b> · 骑手 <b style="color:#b3541a">' +
       rp.knight + '</b><em>共 ' + rp.total + ' 单</em></span></div>';
   }
-  var rows = risk.slice(0, 6).map(function (r) {
-    var m = r.leftMin;
-    // ★ 2026-12-06：已超时的单（lateMin 有值）单独显示，红色加粗
+  /* ★ 2026-12-06（用户「你就按照原版显示呀」）：
+     照调度台异常单卡片的结构来 —— 单号 / 商家 / 收货地址 / 状态 / 用时 /
+     背单 / 标签，而不是只给一个骑手名 + 19 位运单号。 */
+  function hhmm(ms) {
+    if (!ms) return '';
+    var d = new Date(ms);
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function oneCard(r) {
     var isLate = r.lateMin != null;
-    var cls = isLate ? 'down' : (m <= 3 ? 'down' : '');
-    var valTxt = isLate
-      ? ('超时 ' + (r.lateMin < 1 ? '不到1' : Math.round(r.lateMin)) + ' 分钟')
-      : (m < 1 ? '不到1' : Math.round(m)) + ' 分钟';
-    // ★ 2026-12-05：带报备的单标出原因（商户出货慢等），商家责任的用不同语气
-    var rp = (r.report && r.report.length) ? r.report[0] : null;
-    var tag = '';
-    if (rp) {
-      tag = ' <em class="' + (r.blame === 'shop' ? 'rp-shop' : 'rp-kn') + '">' +
-        esc(rp.reason || '报备') + '</em>';
-    } else if (r.tags && r.tags.indexOf('gjz') >= 0) {
-      tag = ' <em>高笔</em>';
-    }
-    // ★ 2026-12-06（用户「应该要显示运单号，点击可以查看运单详情」）
-    var tid = r.trackingId || '';
-    return '<div class="hm-row ord-row' + (isLate ? ' late' : '') +
-      '" onclick="openOrder(\'' + esc(tid) + '\')">' +
-      '<span class="lbl">' + esc(r.knight || '—') + tag +
-      (tid ? '<small>' + esc(tid) + '</small>' : '') + '</span>' +
-      '<span class="val ' + cls + '">' + valTxt + '</span></div>';
-  }).join('');
+    var seq = r.seq ? '#' + r.seq : (r.trackingId || '').slice(-6);
+    var leftTxt = isLate
+      ? '超时 ' + (r.lateMin < 1 ? '不到1' : Math.round(r.lateMin)) + ' 分'
+      : '剩 ' + (r.leftMin < 1 ? '不到1' : Math.round(r.leftMin)) + ' 分';
+    var DUP = { '即将超时': 1, '已超时': 1, '高价值': 1, 'gjz': 1 };
+    var tags = [];
+    if (isLate) tags.push('<em class="t-late">已超时</em>');
+    else if (r.leftMin <= 15) tags.push('<em class="t-risk">即将超时</em>');
+    (r.tagNames || []).slice(0, 3).forEach(function (n) {
+      if (n && !DUP[n]) tags.push('<em>' + esc(n) + '</em>');
+    });
+    return '<div class="alert-card' + (isLate ? ' late' : '') + '" onclick="openOrder(\'' +
+      esc(r.trackingId) + '\')">' +
+      '<div class="ac-r1">' +
+        '<span class="ac-rider">' + esc(r.knight || '—') + '</span>' +
+        (r.stateTxt ? '<span class="ac-st">' + esc(r.stateTxt) + '</span>' : '') +
+        '<span class="ac-time ' + (isLate ? 'down' : '') + '">' + leftTxt +
+          (r.promise ? ' <b>' + hhmm(r.promise) + '</b>' : '') + '</span>' +
+      '</div>' +
+      '<div class="ac-r2"><span class="ac-seq">' + esc(seq) + '</span> ' +
+        esc(r.shop || '—') + '</div>' +
+      ((r.addr || r.customer) ? '<div class="ac-r3">送 ' +
+        esc(r.addr || r.customer) + '</div>' : '') +
+      '<div class="ac-r4">' +
+        (r.usedMin != null ? '<span>用时 ' + r.usedMin + ' 分</span>' : '') +
+        (r.back !== '' && r.back != null ? '<span>背单 ' + esc(String(r.back)) +
+          (Number(r.maxLoad) > 0 ? '/' + esc(String(r.maxLoad)) : '') + '</span>' : '') +
+        (tags.length ? '<span class="ac-tags">' + tags.join('') + '</span>' : '') +
+      '</div></div>';
+  }
+  var rows = risk.slice(0, 4).map(oneCard).join('');
   var lateCnt = risk.filter(function (r) { return r.lateMin != null; }).length;
   var soonCnt = risk.length - lateCnt;
   var cntHtml = '';
@@ -3015,9 +3031,9 @@ function renderAlerts(a) {
   }
   host.innerHTML = '<section class="hm-sec">' + head + statHtml + cntHtml +
     rows +
-    (risk.length > 6 ? '<div class="hm-row"><span class="lbl">其余 ' + (risk.length - 6) +
+    (risk.length > 4 ? '<div class="hm-row"><span class="lbl">其余 ' + (risk.length - 4) +
       ' 单</span><span class="val">见运营明细</span></div>' : '') +
-    '</section>';
+    '<div class="ac-foot" onclick="alertsForce()">刷新看最新</div></section>';
 }
 
 function alertsForce() {
