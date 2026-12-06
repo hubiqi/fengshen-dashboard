@@ -1163,3 +1163,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,
 .pg-conn.done::before{background:#3b82f6}
 .pg-conn span{position:relative;font-size:9.5px;color:#fff;background:#3b82f6;
   padding:1px 6px;border-radius:9px;white-space:nowrap;line-height:1.5}
+
+/* ★ 2026-12-06：卡点标签（距商家判断） */
+.ac-tags em.t-shop{background:#fdeaea;color:#c0281e;font-weight:600}
+.ac-tags em.t-rider{background:#eef2f7;color:#3b6ea5;font-weight:600}
