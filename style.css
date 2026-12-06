@@ -1053,3 +1053,23 @@ button:focus-visible,select:focus-visible,input:focus-visible,
 .hm-st4 i b{font-size:13px;font-weight:680;color:var(--fg);margin-left:2px}
 /* 待分配堆积是异常信号，超过 8 单染成橙色提醒 */
 .hm-st4 i:first-child b{color:#c2410c}
+
+/* ★ 2026-12-06：预警行显示运单号（可点开详情） */
+.hm-row.ord-row{cursor:pointer}
+.hm-row.ord-row:active{background:#eef2f7}
+.hm-row .lbl small{display:block;font-size:10px;font-weight:400;color:#94a3b8;
+  letter-spacing:.2px;margin-top:1px;font-variant-numeric:tabular-nums}
+/* 运单详情弹窗 */
+.ord-line{display:flex;gap:10px;padding:5px 0;border-bottom:1px solid #eef1f5;
+  font-size:13px}
+.ord-line:last-child{border-bottom:0}
+.ord-line .k{color:var(--sub);flex:none;width:62px}
+.ord-line .v{flex:1;min-width:0;word-break:break-all}
+.ord-line .v.down{color:#d93026;font-weight:600}
+.ord-events{margin-top:12px}
+.ord-events h4{font-size:12px;color:var(--sub);margin:0 0 6px}
+.ord-ev{display:flex;gap:8px;font-size:12px;padding:4px 0;
+  border-left:2px solid #e3e9f2;padding-left:9px;margin-left:3px}
+.ord-ev .t{color:#94a3b8;flex:none;font-variant-numeric:tabular-nums}
+.ord-ev .n{flex:1}
+.ord-ev .w{color:var(--sub);flex:none}

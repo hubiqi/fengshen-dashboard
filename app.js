@@ -2988,8 +2988,11 @@ function renderAlerts(a) {
     } else if (r.tags && r.tags.indexOf('gjz') >= 0) {
       tag = ' <em>高笔</em>';
     }
-    return '<div class="hm-row ' + (m <= 3 ? 'warn' : '') + '">' +
-      '<span class="lbl">' + esc(r.knight || '—') + tag + '</span>' +
+    // ★ 2026-12-06（用户「应该要显示运单号，点击可以查看运单详情」）
+    var tid = r.trackingId || '';
+    return '<div class="hm-row ord-row" onclick="openOrder(\'' + esc(tid) + '\')">' +
+      '<span class="lbl">' + esc(r.knight || '—') + tag +
+      (tid ? '<small>' + esc(tid) + '</small>' : '') + '</span>' +
       '<span class="val ' + cls + '">' + (m < 1 ? '不到1' : Math.round(m)) + ' 分钟</span></div>';
   }).join('');
   host.innerHTML = '<section class="hm-sec">' + head + statHtml +
@@ -3010,6 +3013,66 @@ function alertsForce() {
     .catch(function (e) {
       if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3></div>' +
         '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 60)) + '</span></div></section>';
+    });
+}
+
+/* ★ 2026-12-06：运单详情弹窗（预警列表点开） */
+function openOrder(tid) {
+  var m = $('ordModal');
+  if (!m || !tid) return;
+  m.hidden = false;
+  $('ordTitle').textContent = '运单 ' + tid;
+  $('ordBody').innerHTML = '<div class="hint">加载中…</div>';
+  api('/api/order?trackingId=' + encodeURIComponent(tid) +
+      (ACCT ? '&acct=' + q(ACCT) : ''))
+    .then(function (j) {
+      if (!j || !j.ok) {
+        $('ordBody').innerHTML = '<div class="hint">' +
+          esc((j && (j.err || j.error)) || '取不到详情') + '</div>';
+        return;
+      }
+      var h = '<div class="ord-kv">';
+      function kv(k, v, cls) {
+        if (!v) return '';
+        return '<div class="ord-line"><span class="k">' + k + '</span>' +
+          '<span class="v' + (cls ? ' ' + cls : '') + '">' + esc(v) + '</span></div>';
+      }
+      var now = Math.floor(Date.now() / 1000);
+      var left = j.predictAt ? Math.round((j.predictAt - now) / 60) : null;
+      h += kv('骑手', j.knight || '—');
+      h += kv('商家', j.merchant);
+      h += kv('商家地址', j.merchantAddr);
+      h += kv('客户', j.customer);
+      h += kv('送货地址', j.customerAddr);
+      if (j.items && j.items.length) {
+        h += kv('商品', j.items.map(function (x) {
+          return (x.name || '') + (x.qty > 1 ? '×' + x.qty : '');
+        }).join('、').slice(0, 60));
+      }
+      if (left !== null) {
+        h += '<div class="ord-line"><span class="k">预计送达</span>' +
+          '<span class="v ' + (left <= 3 ? 'down' : '') + '">' +
+          (left > 0 ? '还有 ' + left + ' 分钟' : '已超时 ' + (-left) + ' 分钟') +
+          '</span></div>';
+      }
+      h += kv('备注', j.remark);
+      h += '</div>';
+      if (j.events && j.events.length) {
+        h += '<div class="ord-events"><h4>时间线</h4>';
+        j.events.forEach(function (e) {
+          var t = e.ts ? new Date(e.ts * 1000) : null;
+          var hh = t ? ('0' + t.getHours()).slice(-2) + ':' +
+            ('0' + t.getMinutes()).slice(-2) : '';
+          h += '<div class="ord-ev"><span class="t">' + hh + '</span>' +
+            '<span class="n">' + esc(e.name || '') + '</span>' +
+            (e.who ? '<span class="w">' + esc(e.who) + '</span>' : '') + '</div>';
+        });
+        h += '</div>';
+      }
+      $('ordBody').innerHTML = h;
+    })
+    .catch(function (e) {
+      $('ordBody').innerHTML = '<div class="hint">' + esc(String(e).slice(0, 80)) + '</div>';
     });
 }
 
@@ -4242,6 +4305,8 @@ $('hrClose').onclick = function () { hrClose(); };
 $('hrSync').onclick = function () { hrSync(); };
 $('abnClose').onclick = function () { $('abnModal').hidden = true; };
 $('vioClose').onclick = function () { $('vioModal').hidden = true; };
+$('ordClose').onclick = function () { $('ordModal').hidden = true; };
+$('ordModal').onclick = function (e) { if (e.target === this) this.hidden = true; };
 $('vioModal').onclick = function (e) { if (e.target === this) this.hidden = true; };
 $('abnModal').onclick = function (e) { if (e.target === this) this.hidden = true; };
 /* ★ 2026-10-18：手机上「点了添加没反应」的兜底。
