@@ -2985,6 +2985,16 @@ function renderAlerts(a) {
     var d = new Date(ms);
     return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
   }
+  /* ★ 2026-12-06（用户要求）：预测标 —— 平台实时预测送达 vs 平台期望送达的差。
+     >8 分钟红（大概率要超）/ 0~8 分钟黄（紧）/ <0 绿（能提前到）。 */
+  function pdelta(r) {
+    if (!r.predict || !r.promise) return '';
+    var d = (r.predict - r.promise) / 60000;
+    var cls = d > 8 ? 'p-red' : (d >= 0 ? 'p-yel' : 'p-grn');
+    var txt = (d >= 0 ? '+' : '') + d.toFixed(1);
+    return '<em class="pdelta ' + cls + '" title="平台预测比期望送达晚 ' + txt +
+      ' 分钟">预测 ' + txt + ' 分</em>';
+  }
   function oneCard(r) {
     var isLate = r.lateMin != null;
     var seq = r.seq ? '#' + r.seq : (r.trackingId || '').slice(-6);
@@ -3011,6 +3021,7 @@ function renderAlerts(a) {
       ((r.addr || r.customer) ? '<div class="ac-r3">送 ' +
         esc(r.addr || r.customer) + '</div>' : '') +
       '<div class="ac-r4">' +
+        pdelta(r) +
         (r.usedMin != null ? '<span>用时 ' + r.usedMin + ' 分</span>' : '') +
         (r.back !== '' && r.back != null ? '<span>背单 ' + esc(String(r.back)) +
           (Number(r.maxLoad) > 0 ? '/' + esc(String(r.maxLoad)) : '') + '</span>' : '') +
@@ -3139,7 +3150,12 @@ function openOrder(tid) {
       //   平台期望 = 承诺给顾客的（超了就算超时，固定不变）
       //   骑手时间 = 骑手端看到的考核时间（通常晚 1~3 分钟）
       //   系统预测 = 平台实时算的（单子晚了它跟着往后推，不能用来判超时）
-      h += line('系统预测', dt(j.predictAt));
+      var pcls = '';
+      if (j.predictAt && j.expectAt) {
+        var _d = (j.predictAt - j.expectAt) / 60000;
+        pcls = _d > 8 ? 'p-red' : (_d >= 0 ? 'p-yel' : 'p-grn');
+      }
+      h += line('系统预测', dt(j.predictAt), pcls);
       h += line('导航距离', j.distance ? j.distance + ' km' : '');
       h += '</div>';
 

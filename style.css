@@ -1125,3 +1125,14 @@ button:focus-visible,select:focus-visible,input:focus-visible,
   padding:5px 8px;margin-bottom:4px}
 .ord-empty{font-size:12px;color:#94a3b8}
 .ord-tl{display:flex;flex-direction:column}
+
+/* ★ 2026-12-06：预测标（平台预测送达 vs 平台期望送达的差）
+   >8 分钟红 / 0~8 黄 / <0 绿 */
+.pdelta{font-style:normal;font-size:10px;padding:1px 5px;border-radius:4px;
+  font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.pdelta.p-red{background:#fdeaea;color:#c0281e}
+.pdelta.p-yel{background:#fff4e5;color:#b35a00}
+.pdelta.p-grn{background:#e6f6ee;color:#0f7a4d}
+.ord-line .v.p-red{color:#c0281e;font-weight:600}
+.ord-line .v.p-yel{color:#b35a00;font-weight:600}
+.ord-line .v.p-grn{color:#0f7a4d}
