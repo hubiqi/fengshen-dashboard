@@ -3007,6 +3007,7 @@ function renderAlerts(a) {
     //   shop = 人在店门口却没取到货（催商家）；rider = 还没到店（催骑手）
     if (r.stuck === 'shop') tags.push('<em class="t-shop">卡在商家</em>');
     else if (r.stuck === 'rider') tags.push('<em class="t-rider">骑手未到店</em>');
+    else if (r.stuck === 'near') tags.push('<em class="t-near">已到楼下</em>');
     if (isLate) tags.push('<em class="t-late">已超时</em>');
     else if (r.leftMin <= 15) tags.push('<em class="t-risk">即将超时</em>');
     (r.tagNames || []).slice(0, 3).forEach(function (n) {
@@ -3026,7 +3027,8 @@ function renderAlerts(a) {
         esc(r.addr || r.customer) + '</div>' : '') +
       '<div class="ac-r4">' +
         pdelta(r) +
-        (r.distShop != null ? '<span>距商家 ' + r.distShop.toFixed(1) + 'km</span>' : '') +
+        (r.distUser != null ? '<span>距顾客 ' + r.distUser.toFixed(1) + 'km</span>' :
+          (r.distShop != null ? '<span>距商家 ' + r.distShop.toFixed(1) + 'km</span>' : '')) +
         (r.usedMin != null ? '<span>用时 ' + r.usedMin + ' 分</span>' : '') +
         (r.back !== '' && r.back != null ? '<span>背单 ' + esc(String(r.back)) +
           (Number(r.maxLoad) > 0 ? '/' + esc(String(r.maxLoad)) : '') + '</span>' : '') +
