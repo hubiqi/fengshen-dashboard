@@ -3024,10 +3024,13 @@ function openVio() {
     .then(function (j) {
       if (!j.ok) { $('vioMeta').textContent = j.error || '加载失败'; return; }
       var d = j.d3 || {}, rows = j.list || [];
+      var top = (HOME.data && HOME.data.vioTop) || [];
+      var topTxt = top.length ? ' ｜ 被罚最多：' +
+        top.slice(0, 3).map(function (t) { return t.rider + '(' + t.n + ')'; }).join('、') : '';
       $('vioMeta').textContent = '近 3 天 ' + (d.n || 0) + ' 单 · 涉及 ' +
         (d.amount || 0) + ' 元 · 待申诉 ' + (d.appealable || 0) +
         ' · 申诉中 ' + (d.appealing || 0) + ' · 成功 ' + (d.success || 0) +
-        ' · 失败 ' + (d.failed || 0);
+        ' · 失败 ' + (d.failed || 0) + topTxt;
       var h = '<tr><th>时间</th><th>骑手</th><th>站点</th><th>原因</th>' +
         '<th>申诉</th><th>剩余</th><th>金额</th></tr>';
       rows.forEach(function (r) {
@@ -3080,28 +3083,39 @@ function renderHome(j) {
   h += cell('出勤骑手', num(t && t.riders), y ? num(y.riders) : '', '人');
   h += '</div></section>';
 
-  /* ② 违规单（坏单 / 申诉）
-     ★ 2026-12-06：违规单是之前的盲区 —— 每天 300+ 单，每单带申诉倒计时，
-     过期不申诉就扣钱。数据由 violation.py 每天回看 T-10 同步。 */
-  if (j.vio && j.vio.d3 && j.vio.d3.n) {
-    var v3 = j.vio.d3, ur = v3.urgent;
-    var sRate = (v3.success + v3.failed) > 0
-      ? (v3.success * 100 / (v3.success + v3.failed)).toFixed(0) + '%' : '—';
-    h += '<section class="hm-sec"><div class="hm-head"><h3>违规单 ' +
+  /* ② 质量（违规单 + 抽检）
+     ★ 2026-12-06：违规单每天 300+ 条带申诉倒计时；抽检不合格要申诉否则扣钱。
+     合成一张「质量」卡，避免首页卡片太多。 */
+  var _v3 = (j.vio && j.vio.d3) || null;
+  var _qc = j.qc || null;
+  if ((_v3 && _v3.n) || (_qc && _qc.n)) {
+    var sRate = (_v3 && (_v3.success + _v3.failed) > 0)
+      ? (_v3.success * 100 / (_v3.success + _v3.failed)).toFixed(0) + '%' : '—';
+    h += '<section class="hm-sec"><div class="hm-head"><h3>质量 ' +
       '<span class="hint" style="font-weight:400">近 3 天</span></h3>' +
-      '<span class="go" onclick="openVio()">查看 ›</span></div><div class="hm-rows">' +
-      '<div class="hm-row"><span class="lbl">违规单</span><span class="val">' +
-      v3.n + ' 单<em>涉及 ' + _money(v3.amount) + ' 元</em></span></div>' +
-      '<div class="hm-row' + (v3.appealable ? ' warn' : '') +
-      '"><span class="lbl">待申诉</span><span class="val">' +
-      '<b style="color:#c2410c">' + v3.appealable + '</b> 单<em>申诉中 ' + v3.appealing +
-      ' · 成功率 ' + sRate + '</em></span></div>' +
-      (ur ? '<div class="hm-row"><span class="lbl">' + esc(ur.rider || '—') +
-        '</span><span class="val">' + esc(ur.expire || '') + '后过期</span></div>' : '') +
-      '</div></section>';
+      '<span class="go" onclick="openVio()">查看 ›</span></div><div class="hm-rows">';
+    if (_v3 && _v3.n) {
+      var ur = _v3.urgent;
+      h += '<div class="hm-row"><span class="lbl">违规单</span><span class="val">' +
+        _v3.n + ' 单<em>涉及 ' + _money(_v3.amount) + ' 元</em></span></div>' +
+        '<div class="hm-row' + (_v3.appealable ? ' warn' : '') +
+        '"><span class="lbl">待申诉</span><span class="val">' +
+        '<b style="color:#c2410c">' + _v3.appealable + '</b> 单<em>申诉中 ' +
+        _v3.appealing + ' · 成功率 ' + sRate + '</em></span></div>' +
+        (ur ? '<div class="hm-row"><span class="lbl">' + esc(ur.rider || '—') +
+          '</span><span class="val">' + esc(ur.expire || '') + '后过期</span></div>' : '');
+    }
+    if (_qc && _qc.n) {
+      h += '<div class="hm-row' + (_qc.waitPunish ? ' warn' : '') +
+        '"><span class="lbl">抽检</span><span class="val">' + _qc.n +
+        ' 次<em>不合格 <b style="color:' + (_qc.bad ? '#c2410c' : 'inherit') + '">' +
+        _qc.bad + '</b> · 待处罚 ' + _qc.waitPunish +
+        (_qc.amount ? ' · ' + _money(_qc.amount) + ' 元' : '') + '</em></span></div>';
+    }
+    h += '</div></section>';
   }
 
-  /* ③ 财务 */
+  /* ③ 财务 */  /* ③ 财务 */
   if (j.fin) {
     h += '<section class="hm-sec"><div class="hm-head"><h3>财务 · ' + esc(j.fin.ym) + '</h3>' +
       '<span class="go" data-go="fin">账单 ›</span></div><div class="hm-rows">' +
