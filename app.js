@@ -3010,8 +3010,22 @@ function renderAlerts(a) {
     else if (r.stuck === 'near') tags.push('<em class="t-near">已到楼下</em>');
     if (isLate) tags.push('<em class="t-late">已超时</em>');
     else if (r.leftMin <= 15) tags.push('<em class="t-risk">即将超时</em>');
+    // ★ 2026-12-06：报备原因（重写卡片时弄丢了，用户反馈「看不到异常报备的标签」）
+    if (r.report && r.report.length) {
+      r.report.slice(0, 2).forEach(function (x) {
+        var nm = x && x.reason;
+        if (nm && !DUP[nm]) {
+          DUP[nm] = 1;
+          tags.push('<em class="' + (r.blame === 'shop' ? 't-shop' : 't-rkn') + '">' +
+            esc(nm) + '</em>');
+        }
+      });
+    }
     (r.tagNames || []).slice(0, 3).forEach(function (n) {
-      if (n && !DUP[n]) tags.push('<em>' + esc(n) + '</em>');
+      // 过滤内部枚举码（carrier_report_abnormal / meal_out 这种），只显示中文标签
+      if (!n || DUP[n] || /^[a-z_]+$/i.test(n)) return;
+      DUP[n] = 1;
+      tags.push('<em>' + esc(n) + '</em>');
     });
     return '<div class="alert-card' + (isLate ? ' late' : '') + '" onclick="openOrder(\'' +
       esc(r.trackingId) + '\')">' +
@@ -3246,8 +3260,9 @@ function openOrder(tid) {
         j.abnormal.forEach(function (a) {
           h += '<div class="ord-abn"><b>' + esc(a.name || '') + '</b>' +
             (a.status ? ' · ' + esc(a.status) : '') +
-            (a.judge ? ' · ' + esc(String(a.judge)) : '') +
-            (a.src ? ' · 报备方 ' + esc(a.src) : '') + '</div>';
+            (a.judge && a.judge !== '/' ? ' · ' + esc(String(a.judge)) : '') +
+            (a.by ? ' · 报备人 ' + esc(a.by) : (a.src ? ' · 报备方 ' + esc(a.src) : '')) +
+            '</div>';
         });
       } else {
         h += '<div class="ord-empty">暂无</div>';
