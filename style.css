@@ -1073,3 +1073,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,
 .ord-ev .t{color:#94a3b8;flex:none;font-variant-numeric:tabular-nums}
 .ord-ev .n{flex:1}
 .ord-ev .w{color:var(--sub);flex:none}
+
+/* ★ 2026-12-06：已超时的预警行（左侧竖条标红，一眼区分） */
+.hm-row.ord-row.late{background:#fff5f5}
+.hm-row.ord-row.late .lbl{box-shadow:inset 3px 0 0 #d93026;padding-left:8px;margin-left:-8px}
+.hm-row.ord-row.late .val.down{font-weight:700}

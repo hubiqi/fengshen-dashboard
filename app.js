@@ -2949,11 +2949,12 @@ function renderAlerts(a) {
   }
   var risk = a.risk || [];
   var head = '<div class="hm-head"><h3>实时超时预警' +
-    (a.total ? '<span class="hint">在途 ' + a.total + ' 单</span>' : '') +
+    (a.total ? '<span class="hint">在途 ' + a.total + ' 单' +
+      (a.lateN ? ' · 超时 ' + a.lateN : '') + '</span>' : '') +
     '</h3><span class="go" onclick="alertsForce()">刷新</span></div>';
   if (!risk.length) {
     host.innerHTML = '<section class="hm-sec">' + head + statHtml +
-      '<div class="hm-row"><span class="lbl">' + (a.total ? '暂无即将超时的单' : '暂无在途订单') +
+      '<div class="hm-row"><span class="lbl">' + (a.total ? '全部准时，无超时风险' : '暂无在途订单') +
       '</span><span class="val">正常</span></div></section>';
     return;
   }
@@ -2978,7 +2979,12 @@ function renderAlerts(a) {
   }
   var rows = risk.slice(0, 6).map(function (r) {
     var m = r.leftMin;
-    var cls = m <= 3 ? 'down' : '';
+    // ★ 2026-12-06：已超时的单（lateMin 有值）单独显示，红色加粗
+    var isLate = r.lateMin != null;
+    var cls = isLate ? 'down' : (m <= 3 ? 'down' : '');
+    var valTxt = isLate
+      ? ('超时 ' + (r.lateMin < 1 ? '不到1' : Math.round(r.lateMin)) + ' 分钟')
+      : (m < 1 ? '不到1' : Math.round(m)) + ' 分钟';
     // ★ 2026-12-05：带报备的单标出原因（商户出货慢等），商家责任的用不同语气
     var rp = (r.report && r.report.length) ? r.report[0] : null;
     var tag = '';
@@ -2990,14 +2996,24 @@ function renderAlerts(a) {
     }
     // ★ 2026-12-06（用户「应该要显示运单号，点击可以查看运单详情」）
     var tid = r.trackingId || '';
-    return '<div class="hm-row ord-row" onclick="openOrder(\'' + esc(tid) + '\')">' +
+    return '<div class="hm-row ord-row' + (isLate ? ' late' : '') +
+      '" onclick="openOrder(\'' + esc(tid) + '\')">' +
       '<span class="lbl">' + esc(r.knight || '—') + tag +
       (tid ? '<small>' + esc(tid) + '</small>' : '') + '</span>' +
-      '<span class="val ' + cls + '">' + (m < 1 ? '不到1' : Math.round(m)) + ' 分钟</span></div>';
+      '<span class="val ' + cls + '">' + valTxt + '</span></div>';
   }).join('');
-  host.innerHTML = '<section class="hm-sec">' + head + statHtml +
-    '<div class="hm-row ' + (risk[0].leftMin <= 3 ? 'warn' : '') + '">' +
-    '<span class="lbl">即将超时</span><span class="val">' + risk.length + ' 单</span></div>' +
+  var lateCnt = risk.filter(function (r) { return r.lateMin != null; }).length;
+  var soonCnt = risk.length - lateCnt;
+  var cntHtml = '';
+  if (lateCnt) {
+    cntHtml += '<div class="hm-row warn"><span class="lbl">已超时</span>' +
+      '<span class="val down">' + lateCnt + ' 单</span></div>';
+  }
+  if (soonCnt) {
+    cntHtml += '<div class="hm-row"><span class="lbl">即将超时</span>' +
+      '<span class="val">' + soonCnt + ' 单</span></div>';
+  }
+  host.innerHTML = '<section class="hm-sec">' + head + statHtml + cntHtml +
     rows +
     (risk.length > 6 ? '<div class="hm-row"><span class="lbl">其余 ' + (risk.length - 6) +
       ' 单</span><span class="val">见运营明细</span></div>' : '') +
