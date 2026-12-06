@@ -3077,7 +3077,7 @@ function alertsForce() {
     });
 }
 
-/* ★ 2026-12-06：运单详情弹窗（预警列表点开） */
+/* ★ 2026-12-06：运单详情弹窗 —— 照调度台详情页的分区结构 */
 function openOrder(tid) {
   var m = $('ordModal');
   if (!m || !tid) return;
@@ -3092,43 +3092,99 @@ function openOrder(tid) {
           esc((j && (j.err || j.error)) || '取不到详情') + '</div>';
         return;
       }
-      var h = '<div class="ord-kv">';
-      function kv(k, v, cls) {
-        if (!v) return '';
+      function dt(ts) {
+        if (!ts) return '';
+        var d = new Date(ts * 1000);
+        var p = function (n) { return ('0' + n).slice(-2); };
+        return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+          p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+      }
+      function hm(ts) {
+        if (!ts) return '';
+        var d = new Date(ts * 1000);
+        var p = function (n) { return ('0' + n).slice(-2); };
+        return p(d.getHours()) + ':' + p(d.getMinutes());
+      }
+      function line(k, v, cls) {
+        if (v === undefined || v === null || v === '') return '';
         return '<div class="ord-line"><span class="k">' + k + '</span>' +
-          '<span class="v' + (cls ? ' ' + cls : '') + '">' + esc(v) + '</span></div>';
+          '<span class="v' + (cls ? ' ' + cls : '') + '">' + esc(String(v)) + '</span></div>';
       }
+      var h = '';
       var now = Math.floor(Date.now() / 1000);
-      var left = j.predictAt ? Math.round((j.predictAt - now) / 60) : null;
-      h += kv('骑手', j.knight || '—');
-      h += kv('商家', j.merchant);
-      h += kv('商家地址', j.merchantAddr);
-      h += kv('客户', j.customer);
-      h += kv('送货地址', j.customerAddr);
-      if (j.items && j.items.length) {
-        h += kv('商品', j.items.map(function (x) {
-          return (x.name || '') + (x.qty > 1 ? '×' + x.qty : '');
-        }).join('、').slice(0, 60));
-      }
-      if (left !== null) {
-        h += '<div class="ord-line"><span class="k">预计送达</span>' +
-          '<span class="v ' + (left <= 3 ? 'down' : '') + '">' +
-          (left > 0 ? '还有 ' + left + ' 分钟' : '已超时 ' + (-left) + ' 分钟') +
-          '</span></div>';
-      }
-      h += kv('备注', j.remark);
+      var left = j.expectAt ? Math.round((j.expectAt - now) / 60) : null;
+
+      // ① 头部：状态 + 剩余
+      h += '<div class="ord-head"><b>' + esc(j.knight || '—') + '</b>' +
+        (left !== null ? '<span class="ord-left ' + (left <= 3 ? 'down' : '') + '">' +
+          (left >= 0 ? '距期望送达 ' + left + ' 分钟' : '已超 ' + (-left) + ' 分钟') +
+          '</span>' : '') + '</div>';
+
+      // ② 取餐信息
+      h += '<div class="ord-sec"><h4>取餐信息</h4>';
+      h += line('商家', (j.merchant || '') + (j.seq ? '  #' + j.seq : ''));
+      h += line('取餐地址', j.merchantAddr);
+      h += line('联系电话', j.merchantPhone);
+      h += line('预计出餐', dt(j.cookAt));
       h += '</div>';
+
+      // ③ 送餐信息
+      h += '<div class="ord-sec"><h4>送餐信息</h4>';
+      h += line('顾客姓名', j.customer);
+      h += line('顾客地址', j.customerAddr);
+      h += line('联系电话', j.customerPhone);
+      h += line('平台期望送达', dt(j.expectAt), left !== null && left < 0 ? 'down' : '');
+      h += line('骑手时间', dt(j.driverAt));
+      h += line('导航距离', j.distance ? j.distance + ' km' : '');
+      h += '</div>';
+
+      // ④ 商品
+      if (j.items && j.items.length) {
+        h += '<div class="ord-sec"><h4>商品明细</h4><div class="ord-items">';
+        j.items.forEach(function (x) {
+          h += '<div class="ord-item' + (x.canceled ? ' canceled' : '') + '">' +
+            '<span class="n">' + esc(x.name) + '</span>' +
+            '<span class="q">×' + x.qty + '</span>' +
+            (x.price ? '<span class="p">¥' + x.price + '</span>' : '') + '</div>';
+        });
+        h += '</div>';
+        if (j.payAmount !== '') {
+          h += '<div class="ord-sum">共 ' + j.shopCount + ' 件 · 实付 <b>¥' +
+            j.payAmount + '</b></div>';
+        }
+        h += '</div>';
+      }
+
+      // ⑤ 订单信息
+      h += '<div class="ord-sec"><h4>订单信息</h4>';
+      h += line('订单来源', j.source);
+      h += line('订单号', j.orderNo);
+      h += line('备注', j.remark);
+      h += '</div>';
+
+      // ⑥ 异常报备
+      h += '<div class="ord-sec"><h4>异常报备</h4>';
+      if (j.abnormal && j.abnormal.length) {
+        j.abnormal.forEach(function (a) {
+          h += '<div class="ord-abn"><b>' + esc(a.name || '') + '</b>' +
+            (a.status ? ' · ' + esc(a.status) : '') +
+            (a.judge ? ' · ' + esc(String(a.judge)) : '') +
+            (a.src ? ' · 报备方 ' + esc(a.src) : '') + '</div>';
+        });
+      } else {
+        h += '<div class="ord-empty">暂无</div>';
+      }
+      h += '</div>';
+
+      // ⑦ 时间线
       if (j.events && j.events.length) {
-        h += '<div class="ord-events"><h4>时间线</h4>';
+        h += '<div class="ord-sec"><h4>时间线</h4><div class="ord-tl">';
         j.events.forEach(function (e) {
-          var t = e.ts ? new Date(e.ts * 1000) : null;
-          var hh = t ? ('0' + t.getHours()).slice(-2) + ':' +
-            ('0' + t.getMinutes()).slice(-2) : '';
-          h += '<div class="ord-ev"><span class="t">' + hh + '</span>' +
+          h += '<div class="ord-ev"><span class="t">' + hm(e.ts) + '</span>' +
             '<span class="n">' + esc(e.name || '') + '</span>' +
             (e.who ? '<span class="w">' + esc(e.who) + '</span>' : '') + '</div>';
         });
-        h += '</div>';
+        h += '</div></div>';
       }
       $('ordBody').innerHTML = h;
     })
