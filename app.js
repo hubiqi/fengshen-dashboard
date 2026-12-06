@@ -3135,6 +3135,11 @@ function openOrder(tid) {
       h += line('联系电话', j.customerPhone);
       h += line('平台期望送达', dt(j.expectAt), left !== null && left < 0 ? 'down' : '');
       h += line('骑手时间', dt(j.driverAt));
+      // ★ 2026-12-06：三个时间的区别
+      //   平台期望 = 承诺给顾客的（超了就算超时，固定不变）
+      //   骑手时间 = 骑手端看到的考核时间（通常晚 1~3 分钟）
+      //   系统预测 = 平台实时算的（单子晚了它跟着往后推，不能用来判超时）
+      h += line('系统预测', dt(j.predictAt));
       h += line('导航距离', j.distance ? j.distance + ' km' : '');
       h += '</div>';
 
