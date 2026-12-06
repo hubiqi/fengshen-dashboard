@@ -1136,3 +1136,30 @@ button:focus-visible,select:focus-visible,input:focus-visible,
 .ord-line .v.p-red{color:#c0281e;font-weight:600}
 .ord-line .v.p-yel{color:#b35a00;font-weight:600}
 .ord-line .v.p-grn{color:#0f7a4d}
+
+/* ★ 2026-12-06：运单详情顶栏 + 四节点进度图（骑手接单→到店→取餐→送达） */
+.ord-head2{padding:0 0 10px}
+.oh-st{font-size:17px;font-weight:700;margin-bottom:3px}
+.oh-meta{font-size:11.5px;color:var(--sub);line-height:1.55}
+.oh-meta b{font-weight:600;color:var(--fg)}
+.oh-meta b.down{color:#d93026}
+.pg{display:grid;grid-template-columns:auto 1fr auto 1fr auto 1fr auto;
+  align-items:start;background:#f7f9fc;border-radius:10px;padding:12px 8px 10px;
+  margin-bottom:10px}
+.pg-node{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:52px}
+.pg-node i{width:13px;height:13px;border-radius:50%;background:#fff;
+  border:3px solid #d7dee8;box-sizing:border-box;display:block}
+.pg-node.done i{border-color:#3b82f6;background:#3b82f6}
+.pg-node.now i{border-color:#3b82f6;background:#fff;
+  box-shadow:0 0 0 3px rgba(59,130,246,.18)}
+.pg-node b{font-size:10.5px;font-weight:500;color:var(--sub);white-space:nowrap}
+.pg-node.done b,.pg-node.now b{color:var(--fg);font-weight:600}
+.pg-node em{font-style:normal;font-size:9.5px;color:#94a3b8;line-height:1.35;
+  text-align:center;font-variant-numeric:tabular-nums}
+.pg-conn{position:relative;height:26px;display:flex;align-items:center;
+  justify-content:center;min-width:26px}
+.pg-conn::before{content:'';position:absolute;left:0;right:0;top:50%;
+  margin-top:-1.5px;height:3px;background:#dfe5ee;border-radius:2px}
+.pg-conn.done::before{background:#3b82f6}
+.pg-conn span{position:relative;font-size:9.5px;color:#fff;background:#3b82f6;
+  padding:1px 6px;border-radius:9px;white-space:nowrap;line-height:1.5}

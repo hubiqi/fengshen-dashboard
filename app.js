@@ -3125,11 +3125,61 @@ function openOrder(tid) {
       var now = Math.floor(Date.now() / 1000);
       var left = j.expectAt ? Math.round((j.expectAt - now) / 60) : null;
 
-      // ① 头部：状态 + 剩余
-      h += '<div class="ord-head"><b>' + esc(j.knight || '—') + '</b>' +
-        (left !== null ? '<span class="ord-left ' + (left <= 3 ? 'down' : '') + '">' +
-          (left >= 0 ? '距期望送达 ' + left + ' 分钟' : '已超 ' + (-left) + ' 分钟') +
-          '</span>' : '') + '</div>';
+      // ① 头部：当前状态 + 三个关键距离（照调度台详情页顶栏）
+      var ST = {10:'待分配',20:'待到店',80:'待取货',30:'配送中',40:'已送达',90:'配送失败'};
+      var dleft = j.driverAt ? Math.round((j.driverAt - now) / 60) : null;
+      var meta = [];
+      if (left !== null) meta.push('距平台期望 <b class="' + (left < 0 ? 'down' : '') + '">' +
+        (left >= 0 ? left + ' 分钟' : '已超 ' + (-left) + ' 分钟') + '</b>');
+      if (dleft !== null) meta.push('距骑手时间 <b>' + (dleft >= 0 ? dleft + ' 分钟' : '已超 ' + (-dleft) + ' 分钟') + '</b>');
+      meta.push('配送骑手：' + esc(j.knight || '—') + (j.knightPhone ? ' ' + esc(j.knightPhone) : ''));
+      h += '<div class="ord-head2">' +
+        '<div class="oh-st">' + esc(ST[j.state] || ('状态' + (j.state || ''))) + '</div>' +
+        '<div class="oh-meta">' + meta.join(' ｜ ') + '</div></div>';
+
+      // ② 进度图：骑手接单 → 到店 → 取餐 → 送达
+      var evs = j.events || [];
+      function pickEv() {
+        var want = [['接单'], ['到店'], ['取货', '取餐'], ['送达', '完成']];
+        return want.map(function (kws) {
+          for (var i = 0; i < evs.length; i++) {
+            var n = evs[i].name || '';
+            for (var k = 0; k < kws.length; k++) if (n.indexOf(kws[k]) >= 0) return evs[i];
+          }
+          return null;
+        });
+      }
+      var NODES = ['骑手接单', '到店', '取餐', '送达'];
+      var got = pickEv();
+      var lastDone = -1;
+      got.forEach(function (e, i) { if (e) lastDone = i; });
+      function dur(a, b) {
+        var sec = Math.round((b.ts - a.ts));
+        if (sec < 60) return sec + '秒';
+        if (sec < 3600) return Math.round(sec / 60) + '分';
+        return (sec / 3600).toFixed(1) + '时';
+      }
+      function dstr(ts) {
+        if (!ts) return '';
+        var d = new Date(ts * 1000);
+        var p = function (n) { return ('0' + n).slice(-2); };
+        return (d.getMonth() + 1) + '-' + p(d.getDate()) + '<br>' +
+          p(d.getHours()) + ':' + p(d.getMinutes());
+      }
+      h += '<div class="pg">';
+      for (var i = 0; i < 4; i++) {
+        var e = got[i];
+        var cls = e ? 'done' : '';
+        if (i === lastDone && lastDone < 3) cls += ' now';
+        h += '<div class="pg-node ' + cls + '"><i></i><b>' + NODES[i] + '</b>' +
+          '<em>' + (e ? dstr(e.ts) : '—') + '</em></div>';
+        if (i < 3) {
+          var cdone = got[i] && got[i + 1];
+          h += '<div class="pg-conn' + (cdone ? ' done' : '') + '">' +
+            (cdone ? '<span>' + dur(got[i], got[i + 1]) + '</span>' : '') + '</div>';
+        }
+      }
+      h += '</div>';
 
       // ② 取餐信息
       h += '<div class="ord-sec"><h4>取餐信息</h4>';
@@ -3197,16 +3247,6 @@ function openOrder(tid) {
       }
       h += '</div>';
 
-      // ⑦ 时间线
-      if (j.events && j.events.length) {
-        h += '<div class="ord-sec"><h4>时间线</h4><div class="ord-tl">';
-        j.events.forEach(function (e) {
-          h += '<div class="ord-ev"><span class="t">' + hm(e.ts) + '</span>' +
-            '<span class="n">' + esc(e.name || '') + '</span>' +
-            (e.who ? '<span class="w">' + esc(e.who) + '</span>' : '') + '</div>';
-        });
-        h += '</div></div>';
-      }
       $('ordBody').innerHTML = h;
     })
     .catch(function (e) {
