@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>风神考核看板</title>
-<link rel="stylesheet" href="style.css?v=5ab46629a0d3b056">
-<link rel="stylesheet" href="todo.css?v=5ab46629a0d3b056">
+<link rel="stylesheet" href="style.css?v=2485330e69d409d2">
+<link rel="stylesheet" href="todo.css?v=2485330e69d409d2">
 </head>
 <body>
 
@@ -399,6 +399,16 @@
   </div>
 </div>
 
+<!-- 违规单（坏单/申诉） -->
+<div class="modal" id="vioModal" hidden>
+  <div class="modal-card wide">
+    <div class="card-head"><h3>违规单</h3>
+      <button id="vioClose" class="mini">关闭 ✕</button></div>
+    <div class="hint" id="vioMeta"></div>
+    <div class="daily-wrap"><table id="vioTbl"></table></div>
+  </div>
+</div>
+
 <!-- 验证码 -->
 <div class="modal" id="capModal" hidden>
   <div class="modal-card">
@@ -414,8 +424,8 @@
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=5ab46629a0d3b056"></script>
-<script src="export_img.js?v=5ab46629a0d3b056"></script>
-<script src="app.js?v=5ab46629a0d3b056"></script>
+<script src="html2canvas.min.js?v=2485330e69d409d2"></script>
+<script src="export_img.js?v=2485330e69d409d2"></script>
+<script src="app.js?v=2485330e69d409d2"></script>
 </body>
 </html>

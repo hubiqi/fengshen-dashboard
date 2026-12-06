@@ -3013,6 +3013,38 @@ function alertsForce() {
     });
 }
 
+/* ★ 2026-12-06：违规单明细弹窗（坏单 / 申诉） */
+function openVio() {
+  var m = $('vioModal');
+  if (!m) return;
+  m.hidden = false;
+  $('vioMeta').textContent = '加载中…';
+  $('vioTbl').innerHTML = '';
+  api('/api/violation?range=3&limit=300' + (ACCT ? '&acct=' + q(ACCT) : ''))
+    .then(function (j) {
+      if (!j.ok) { $('vioMeta').textContent = j.error || '加载失败'; return; }
+      var d = j.d3 || {}, rows = j.list || [];
+      $('vioMeta').textContent = '近 3 天 ' + (d.n || 0) + ' 单 · 涉及 ' +
+        (d.amount || 0) + ' 元 · 待申诉 ' + (d.appealable || 0) +
+        ' · 申诉中 ' + (d.appealing || 0) + ' · 成功 ' + (d.success || 0) +
+        ' · 失败 ' + (d.failed || 0);
+      var h = '<tr><th>时间</th><th>骑手</th><th>站点</th><th>原因</th>' +
+        '<th>申诉</th><th>剩余</th><th>金额</th></tr>';
+      rows.forEach(function (r) {
+        var t = (r.time || '').replace('T', ' ').slice(5, 16);
+        var cls = r.appeal === 10 ? 'style="color:#c2410c;font-weight:600"' : '';
+        h += '<tr><td>' + esc(t) + '</td><td>' + esc(r.rider || '') + '</td>' +
+          '<td>' + esc((r.team || '').replace('-UB', '')) + '</td>' +
+          '<td title="' + esc(r.reason || '') + '">' + esc((r.reason || '').slice(0, 22)) + '</td>' +
+          '<td ' + cls + '>' + esc(r.appealName || '') + '</td>' +
+          '<td ' + cls + '>' + esc(r.appeal === 10 ? (r.expire || '') : '') + '</td>' +
+          '<td>' + (r.amount ? r.amount + ' 元' : '') + '</td></tr>';
+      });
+      $('vioTbl').innerHTML = h;
+    })
+    .catch(function (e) { $('vioMeta').textContent = String(e).slice(0, 80); });
+}
+
 function renderHome(j) {
   var box = $('homeView');
   if (!box) return;
@@ -3047,6 +3079,27 @@ function renderHome(j) {
             (y && y.duration != null ? Number(y.duration).toFixed(0) + 's' : ''), 's');
   h += cell('出勤骑手', num(t && t.riders), y ? num(y.riders) : '', '人');
   h += '</div></section>';
+
+  /* ② 违规单（坏单 / 申诉）
+     ★ 2026-12-06：违规单是之前的盲区 —— 每天 300+ 单，每单带申诉倒计时，
+     过期不申诉就扣钱。数据由 violation.py 每天回看 T-10 同步。 */
+  if (j.vio && j.vio.d3 && j.vio.d3.n) {
+    var v3 = j.vio.d3, ur = v3.urgent;
+    var sRate = (v3.success + v3.failed) > 0
+      ? (v3.success * 100 / (v3.success + v3.failed)).toFixed(0) + '%' : '—';
+    h += '<section class="hm-sec"><div class="hm-head"><h3>违规单 ' +
+      '<span class="hint" style="font-weight:400">近 3 天</span></h3>' +
+      '<span class="go" onclick="openVio()">查看 ›</span></div><div class="hm-rows">' +
+      '<div class="hm-row"><span class="lbl">违规单</span><span class="val">' +
+      v3.n + ' 单<em>涉及 ' + _money(v3.amount) + ' 元</em></span></div>' +
+      '<div class="hm-row' + (v3.appealable ? ' warn' : '') +
+      '"><span class="lbl">待申诉</span><span class="val">' +
+      '<b style="color:#c2410c">' + v3.appealable + '</b> 单<em>申诉中 ' + v3.appealing +
+      ' · 成功率 ' + sRate + '</em></span></div>' +
+      (ur ? '<div class="hm-row"><span class="lbl">' + esc(ur.rider || '—') +
+        '</span><span class="val">' + esc(ur.expire || '') + '后过期</span></div>' : '') +
+      '</div></section>';
+  }
 
   /* ③ 财务 */
   if (j.fin) {
@@ -4174,6 +4227,8 @@ $('finRuleAdd').onclick = function () { finRuleAdd(); };
 $('hrClose').onclick = function () { hrClose(); };
 $('hrSync').onclick = function () { hrSync(); };
 $('abnClose').onclick = function () { $('abnModal').hidden = true; };
+$('vioClose').onclick = function () { $('vioModal').hidden = true; };
+$('vioModal').onclick = function (e) { if (e.target === this) this.hidden = true; };
 $('abnModal').onclick = function (e) { if (e.target === this) this.hidden = true; };
 /* ★ 2026-10-18：手机上「点了添加没反应」的兜底。
    真机反馈：号码明明填了，点按钮却提示"请填手机号和密码" —— 典型的
