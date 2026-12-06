@@ -1045,3 +1045,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,
   padding:0 4px;font-size:10.5px}
 .hm-row .lbl em.rp-kn{color:#b3541a;background:#fdeee3;border-radius:4px;
   padding:0 4px;font-size:10.5px}
+
+/* ★ 2026-12-06：预警卡里的「在途分布」四态（待分配/待到店/待取货/配送中） */
+.hm-row.hm-state{align-items:flex-start}
+.hm-st4{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.hm-st4 i{font-style:normal;font-size:11px;color:var(--sub);white-space:nowrap}
+.hm-st4 i b{font-size:13px;font-weight:680;color:var(--fg);margin-left:2px}
+/* 待分配堆积是异常信号，超过 8 单染成橙色提醒 */
+.hm-st4 i:first-child b{color:#c2410c}

@@ -2952,10 +2952,29 @@ function renderAlerts(a) {
     (a.total ? '<span class="hint">在途 ' + a.total + ' 单</span>' : '') +
     '</h3><span class="go" onclick="alertsForce()">刷新</span></div>';
   if (!risk.length) {
-    host.innerHTML = '<section class="hm-sec">' + head +
+    host.innerHTML = '<section class="hm-sec">' + head + statHtml +
       '<div class="hm-row"><span class="lbl">' + (a.total ? '暂无即将超时的单' : '暂无在途订单') +
       '</span><span class="val">正常</span></div></section>';
     return;
+  }
+  // ★ 2026-12-06（首页盯盘）：在途 4 态 + 在途报备汇总
+  //   预警只回答"谁要超时"，但值班更需要知道【积压在哪一步】：
+  //   待分配多=没人接单，待到店多=骑手没出发，待取货多=商家出餐慢。
+  var st = a.byState || null, rp = a.reports || null;
+  var statHtml = '';
+  if (st) {
+    statHtml += '<div class="hm-row hm-state"><span class="lbl">在途分布</span>' +
+      '<span class="val hm-st4">' +
+      '<i>待分配 <b>' + (st['10'] || 0) + '</b></i>' +
+      '<i>待到店 <b>' + (st['20'] || 0) + '</b></i>' +
+      '<i>待取货 <b>' + (st['80'] || 0) + '</b></i>' +
+      '<i>配送中 <b>' + (st['30'] || 0) + '</b></i>' +
+      '</span></div>';
+  }
+  if (rp && rp.total) {
+    statHtml += '<div class="hm-row"><span class="lbl">在途报备</span><span class="val">' +
+      '商家 <b style="color:#1a6fb5">' + rp.shop + '</b> · 骑手 <b style="color:#b3541a">' +
+      rp.knight + '</b><em>共 ' + rp.total + ' 单</em></span></div>';
   }
   var rows = risk.slice(0, 6).map(function (r) {
     var m = r.leftMin;
@@ -2973,7 +2992,7 @@ function renderAlerts(a) {
       '<span class="lbl">' + esc(r.knight || '—') + tag + '</span>' +
       '<span class="val ' + cls + '">' + (m < 1 ? '不到1' : Math.round(m)) + ' 分钟</span></div>';
   }).join('');
-  host.innerHTML = '<section class="hm-sec">' + head +
+  host.innerHTML = '<section class="hm-sec">' + head + statHtml +
     '<div class="hm-row ' + (risk[0].leftMin <= 3 ? 'warn' : '') + '">' +
     '<span class="lbl">即将超时</span><span class="val">' + risk.length + ' 单</span></div>' +
     rows +
@@ -3071,6 +3090,8 @@ function renderHome(j) {
     var sy = j.sync, ok = (!sy.gaps && !sy.todayEmpty);
     h += '<section class="hm-sec"><div class="hm-head"><h3>数据</h3>' +
       '<span class="go" data-go="ops">同步状态 ›</span></div><div class="hm-rows">' +
+      (sy.through ? '<div class="hm-row"><span class="lbl">今日数据</span><span class="val">' +
+        '截至 ' + esc(sy.through) + '</span></div>' : '') +
       '<div class="hm-row"><span class="lbl">最新日期</span><span class="val">' + esc(sy.latest || '—') + '</span></div>' +
       '<div class="hm-row' + (ok ? '' : ' warn') + '"><span class="lbl">缺口</span><span class="val">' +
       (sy.gaps ? sy.gaps + ' 天未更新' : (sy.todayEmpty ? '今天还没单' : '无')) + '</span></div>' +
