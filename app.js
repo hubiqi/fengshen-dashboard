@@ -3003,20 +3003,23 @@ function renderHome(j) {
   /* ⓪ 实时超时预警（最紧急，放最前；由 renderAlerts 填充） */
   h += '<div id="hmAlerts"></div>';
 
-  /* ① 今日核心 4 数（今日实时；昨天做环比） */
+  /* ① 今日核心 4 数（今日实时）
+     ★ 2026-12-06（用户「这里的数据不是重复显示了么」）：
+     原来每格下面挂一串「昨日 10,191 / 昨日 10s」，跟下面整张「昨日」卡片一字不差。
+     而且那是【半天 vs 全天】的对比 —— 9 点半的 526 单比昨日全天 10,191 单，
+     挂个 ↓1.46pp 的红箭头纯属吓人，不代表变差。
+     现在今日卡只报今日自己的数，头部写「截至 HH:MM」，昨日一律看下面那张卡。 */
+  var _now = new Date();
+  var _hhmm = ('0' + _now.getHours()).slice(-2) + ':' + ('0' + _now.getMinutes()).slice(-2);
   h += '<section class="hm-sec" data-go="ops">' +
-    '<div class="hm-head"><h3>今日 ' + esc(j.today) + ' <span class="hint" style="font-weight:400">实时</span></h3>' +
+    '<div class="hm-head"><h3>今日 ' + esc(j.today) + ' <span class="hint" style="font-weight:400">截至 ' + _hhmm + '</span></h3>' +
     '<span class="go" data-go="ops">运营明细 ›</span></div>';
   h += '<div class="hm-big">';
-  h += '<div class="hm-cell"><div class="k">完单</div><div class="v">' + num(t && t.orders) +
-       '</div><div class="d">' + (y ? '昨日 ' + num(y.orders) : '') + '</div></div>';
-  h += '<div class="hm-cell"><div class="k">准时率</div><div class="v">' + pct(t && t.t8, 1) +
-       '</div><div class="d">' + _delta(t && t.t8, y && y.t8, 2) + '</div></div>';
-  h += '<div class="hm-cell"><div class="k">妥投率</div><div class="v">' + pct(t && t.likt, 1) +
-       '</div><div class="d">' + _delta(t && t.likt, y && y.likt, 2) + '</div></div>';
+  h += '<div class="hm-cell"><div class="k">完单</div><div class="v">' + num(t && t.orders) + '</div></div>';
+  h += '<div class="hm-cell"><div class="k">准时率</div><div class="v">' + pct(t && t.t8, 1) + '</div></div>';
+  h += '<div class="hm-cell"><div class="k">妥投率</div><div class="v">' + pct(t && t.likt, 1) + '</div></div>';
   h += '<div class="hm-cell"><div class="k">单均复合</div><div class="v">' +
-       (t && t.duration != null ? Number(t.duration).toFixed(0) : '—') + '<small>s</small>' +
-       '</div><div class="d">' + (y && y.duration != null ? '昨日 ' + Number(y.duration).toFixed(0) + 's' : '') + '</div></div>';
+       (t && t.duration != null ? Number(t.duration).toFixed(0) : '—') + '<small>s</small>' + '</div></div>';
   h += '</div></section>';
 
   /* ② 昨天（完整考核口径） */
