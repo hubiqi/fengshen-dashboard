@@ -3026,6 +3026,15 @@ function renderAlerts(a) {
         }
       });
     }
+    // ★ 2026-12-07：卡片自带类别标签（急单/催单/取消/异常），
+    //   不筛选时也能一眼看出这单为什么被盯上
+    (r.kinds || []).forEach(function (k) {
+      var KM = { rush: '急单', urge: '催单', cxl: '取消', exc: '异常' };
+      if (KM[k] && !DUP[KM[k]]) {
+        DUP[KM[k]] = 1;
+        tags.push('<em class="t-kind t-kind-' + k + '">' + KM[k] + '</em>');
+      }
+    });
     (r.tagNames || []).slice(0, 3).forEach(function (n) {
       // 过滤内部枚举码（carrier_report_abnormal / meal_out 这种），只显示中文标签
       if (!n || DUP[n] || /^[a-z_]+$/i.test(n)) return;

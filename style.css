@@ -1198,3 +1198,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,
   font-weight:700}
 .hm-warn4 .w4.sel::before{content:'';position:absolute;left:0;right:0;bottom:0;
   height:2px;border-radius:0 0 7px 7px;background:currentColor;opacity:.35}
+
+/* ★ 2026-12-07：预警卡片上的类别标签（急单/催单/取消/异常） */
+.alert-card .ac-tags em.t-kind{font-weight:600}
+.alert-card .ac-tags em.t-kind-rush{background:#fdeceb;color:#c0281e}
+.alert-card .ac-tags em.t-kind-urge{background:#fff8ec;color:#b8720a}
+.alert-card .ac-tags em.t-kind-cxl{background:#f1f5f9;color:#475569}
+.alert-card .ac-tags em.t-kind-exc{background:#f4f1ff;color:#5b4fc0}
