@@ -3020,10 +3020,19 @@ function renderAlerts(a) {
     var isFb = !!(r.fb && r.fb.length);
     var isLate = !isFb && r.lateMin != null;
     var seq = r.seq ? '#' + r.seq : (r.trackingId || '').slice(-6);
+    // ★ 2026-12-07：反馈单的完单时间要带日期 ——
+    //   很多反馈单是昨天/前天的单，只显示 19:53 会让人以为是今天。
     function hhmm2(ms) {
       if (!ms) return '';
-      var d = new Date(ms);
-      return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      var d = new Date(ms), n = new Date();
+      var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      var sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth()
+        && d.getDate() === n.getDate();
+      if (sameDay) return hm;
+      var y = new Date(n.getTime() - 86400000);
+      if (d.getFullYear() === y.getFullYear() && d.getMonth() === y.getMonth()
+          && d.getDate() === y.getDate()) return '昨天 ' + hm;
+      return ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + ' ' + hm;
     }
     var leftTxt = isFb
       ? (r.done ? '已完单 ' + hhmm2(r.done) : '待处理')
