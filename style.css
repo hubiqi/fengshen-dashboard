@@ -1190,3 +1190,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,
 .hm-warn4 .w-urge.on::after{content:'';position:absolute;top:-4px;right:-4px;
   width:8px;height:8px;border-radius:50%;background:#e8342b;
   box-shadow:0 0 0 2px #fff}
+
+/* ★ 2026-12-07：徽章被点选（筛选状态）—— 加粗描边 + 轻微下沉 */
+.hm-warn4 .w4{cursor:pointer;transition:transform .12s,box-shadow .12s}
+.hm-warn4 .w4:active{transform:scale(.96)}
+.hm-warn4 .w4.sel{box-shadow:0 0 0 2px currentColor inset;
+  font-weight:700}
+.hm-warn4 .w4.sel::before{content:'';position:absolute;left:0;right:0;bottom:0;
+  height:2px;border-radius:0 0 7px 7px;background:currentColor;opacity:.35}

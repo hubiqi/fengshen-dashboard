@@ -2878,6 +2878,13 @@ function skCards(n) {
  * 全部本地 SQL 聚合，目标 <300ms；平台接口（排班/罗盘）首页不碰。
  * 每个模块右上角有「进」按钮，点了切到对应视图 —— 首页只负责「看一眼」。 */
 var HOME = { view: 'home', data: null, loading: false };
+/* ★ 2026-12-07：点击「催单/取消/急单/异常」徽章 → 下方列表只显示该类单。
+   再点一次取消筛选。数据来自后端 warnList（带标记但不在超时窗口内的单）。 */
+var WARN_F = '';
+function warnPick(k) {
+  WARN_F = (WARN_F === k) ? '' : k;
+  if (HOME.alerts) renderAlerts(HOME.alerts);
+}
 
 function setView(v) {
   HOME.view = (v === 'ops') ? 'ops' : 'home';
@@ -2959,15 +2966,16 @@ function renderAlerts(a) {
      口径来自后端 warn：催单=USER_ORDER_REMINDS、取消=cancelApplyOrder、
      急单=isRushOrder、异常=EXCEPTION_APPLY。原来的在途分布/报备四行去掉。 */
   var w4 = a.warn || {};
-  function wb(label, n, cls) {
-    return '<div class="w4 ' + cls + (n ? ' on' : '') + '">' + label +
-      '<b>' + (n || 0) + '</b></div>';
+  function wb(key, label, n, cls) {
+    return '<div class="w4 ' + cls + (n ? ' on' : '') +
+      (WARN_F === key ? ' sel' : '') + '" onclick="warnPick(\'' + key + '\')">' +
+      label + '<b>' + (n || 0) + '</b></div>';
   }
   var statHtml = '<div class="hm-warn4">' +
-    wb('催单', w4.urge, 'w-urge') +
-    wb('取消', w4.cancel, 'w-cxl') +
-    wb('急单', w4.rush, 'w-rush') +
-    wb('异常', w4.exc, 'w-exc') + '</div>';
+    wb('urge', '催单', w4.urge, 'w-urge') +
+    wb('cxl', '取消', w4.cancel, 'w-cxl') +
+    wb('rush', '急单', w4.rush, 'w-rush') +
+    wb('exc', '异常', w4.exc, 'w-exc') + '</div>';
   if (!risk.length) {
     host.innerHTML = '<section class="hm-sec">' + head + statHtml +
       '<div class="hm-row"><span class="lbl">' + (a.total ? '全部准时，无超时风险' : (a.msg || '暂无在途订单')) +
@@ -3046,10 +3054,27 @@ function renderAlerts(a) {
         (tags.length ? '<span class="ac-tags">' + tags.join('') + '</span>' : '') +
       '</div></div>';
   }
-  var rows = risk.slice(0, 4).map(oneCard).join('');
+  /* ★ 2026-12-07：徽章筛选 —— risk（超时风险）+ warnList（其他带标记的单）合并后按 kinds 过滤 */
+  var all = risk.concat(a.warnList || []);
+  var shown = risk;
+  if (WARN_F) {
+    shown = all.filter(function (r) {
+      return (r.kinds || []).indexOf(WARN_F) >= 0;
+    }).sort(function (x, y) {
+      var lx = x.lateMin != null ? 0 : 1, ly = y.lateMin != null ? 0 : 1;
+      if (lx !== ly) return lx - ly;
+      return (x.leftMin || 0) - (y.leftMin || 0);
+    });
+  }
+  var rows = shown.slice(0, 4).map(oneCard).join('');
+  if (WARN_F && !shown.length) {
+    rows = '<div class="hm-row"><span class="lbl">' +
+      ({ urge: '催单', cxl: '取消', rush: '急单', exc: '异常' })[WARN_F] +
+      '：当前在途暂无</span></div>';
+  }
   host.innerHTML = '<section class="hm-sec">' + head + statHtml +
     rows +
-    (risk.length > 4 ? '<div class="hm-row"><span class="lbl">其余 ' + (risk.length - 4) +
+    (shown.length > 4 ? '<div class="hm-row"><span class="lbl">其余 ' + (shown.length - 4) +
       ' 单</span><span class="val">见运营明细</span></div>' : '') +
     '<div class="ac-foot" onclick="alertsForce()">刷新看最新</div></section>';
 }
