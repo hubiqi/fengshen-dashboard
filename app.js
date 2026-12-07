@@ -2963,9 +2963,12 @@ function renderAlerts(a) {
   }
   var risk = a.risk || [];
   // ★ 2026-12-07：加了自动轮询后，标题右侧显示「X 秒前」，手动按钮改叫「立即更新」
+  var _failTxt = ((a.failed || []).length)
+    ? ' · <b style="color:#b35a00">' + a.failed.map(function (f) {
+        return esc(f.name || f.team); }).join('/') + ' 取数失败</b>' : '';
   var head = '<div class="hm-head"><h3>实时超时预警' +
-    (a.total ? '<span class="hint">在途 ' + a.total + ' 单' +
-      (a.lateN ? ' · 超时 ' + a.lateN : '') + '</span>' : '') +
+    (a.total || _failTxt ? '<span class="hint">在途 ' + a.total + ' 单' +
+      (a.lateN ? ' · 超时 ' + a.lateN : '') + _failTxt + '</span>' : '') +
     '</h3><span class="go" onclick="alertsForce()">' +
     '<i id="alertsFresh" class="fresh">刚刚</i> 立即更新</span></div>';
   /* ★ 2026-12-07（用户「只要预警这几个就行了」+ 调度台截图）：
@@ -2986,7 +2989,11 @@ function renderAlerts(a) {
   if (!risk.length) {
     host.innerHTML = '<section class="hm-sec">' + head + statHtml +
       '<div class="hm-row"><span class="lbl">' + (a.total ? '全部准时，无超时风险' : (a.msg || '暂无在途订单')) +
-      '</span><span class="val">正常</span></div></section>';
+      '</span><span class="val">正常</span></div>' +
+      ((a.failed || []).length ? '<div class="ac-fail">' +
+        a.failed.map(function (f) { return esc(f.name || f.team); }).join('、') +
+        ' 本次取数失败，数据可能不全，点「立即更新」重试</div>' : '') +
+      '</section>';
     return;
   }
   /* ★ 2026-12-06（用户「你就按照原版显示呀」）：
@@ -3042,6 +3049,17 @@ function renderAlerts(a) {
         tags.push('<em class="t-kind t-kind-' + k + '">' + KM[k] + '</em>');
       }
     });
+    // ★ 2026-12-07：异常的中文描述（商户未按时出餐 / 长时间未取餐）优先显示
+    (r.abnWords || []).slice(0, 2).forEach(function (n) {
+      if (!n || DUP[n]) return;
+      DUP[n] = 1;
+      tags.push('<em class="t-abn">' + esc(n) + '</em>');
+    });
+    // ★ 2026-12-07：用户反馈任务的类型（未收到餐 / 餐品洒漏 …）
+    (r.fb || []).slice(0, 2).forEach(function (x) {
+      var nm = x && x.name;
+      if (nm && !DUP[nm]) { DUP[nm] = 1; tags.push('<em class="t-kind t-kind-exc">' + esc(nm) + '</em>'); }
+    });
     (r.tagNames || []).slice(0, 3).forEach(function (n) {
       // 过滤内部枚举码（carrier_report_abnormal / meal_out 这种），只显示中文标签
       if (!n || DUP[n] || /^[a-z_]+$/i.test(n)) return;
@@ -3051,6 +3069,7 @@ function renderAlerts(a) {
     return '<div class="alert-card' + (isLate ? ' late' : '') + '" onclick="openOrder(\'' +
       esc(r.trackingId) + '\')">' +
       '<div class="ac-r1">' +
+        (r.teamName ? '<span class="ac-team">' + esc(r.teamName) + '</span>' : '') +
         '<span class="ac-rider">' + esc(r.knight || '—') + '</span>' +
         (r.stateTxt ? '<span class="ac-st">' + esc(r.stateTxt) + '</span>' : '') +
         '<span class="ac-time ' + (isLate ? 'down' : '') + '">' + leftTxt +
@@ -3102,6 +3121,9 @@ function renderAlerts(a) {
         ? '<div class="hm-row more" onclick="alertsShowAll()"><span class="lbl">共 ' +
           shown.length + ' 单</span><span class="val">收起 ‹</span></div>'
         : '')) +
+    ((a.failed || []).length ? '<div class="ac-fail">' +
+      a.failed.map(function (f) { return esc(f.name || f.team); }).join('、') +
+      ' 本次取数失败，该站数据可能缺漏</div>' : '') +
     '<div class="ac-foot" onclick="alertsForce()">刷新看最新</div></section>';
 }
 
