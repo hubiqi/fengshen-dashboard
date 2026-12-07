@@ -3063,23 +3063,28 @@ function renderAlerts(a) {
         (tags.length ? '<span class="ac-tags">' + tags.join('') + '</span>' : '') +
       '</div></div>';
   }
-  /* ★ 2026-12-07：徽章筛选 —— risk（超时风险）+ warnList（其他带标记的单）合并后按 kinds 过滤 */
-  var all = risk.concat(a.warnList || []);
-  var shown = risk;
-  if (WARN_F) {
-    shown = all.filter(function (r) {
-      return (r.kinds || []).indexOf(WARN_F) >= 0;
-    }).sort(function (x, y) {
-      var lx = x.lateMin != null ? 0 : 1, ly = y.lateMin != null ? 0 : 1;
-      if (lx !== ly) return lx - ly;
-      return (x.leftMin || 0) - (y.leftMin || 0);
-    });
-  }
+  /* ★ 2026-12-07（用户「只要这其中预警单」）：
+     预警列表【只列这四类单】—— 催单 / 取消 / 急单 / 异常，
+     不再把"单纯快超时"的单也铺出来。纯超时信息仍体现在卡片上的「超时 N 分」。
+     点徽章 = 再按某一类过滤；不点 = 四类全列。 */
+  var all = risk.concat(a.warnList || []).filter(function (r) {
+    return (r.kinds || []).length;
+  });
+  var shown = WARN_F ? all.filter(function (r) {
+    return (r.kinds || []).indexOf(WARN_F) >= 0;
+  }) : all.slice();
+  shown.sort(function (x, y) {
+    var lx = x.lateMin != null ? 0 : 1, ly = y.lateMin != null ? 0 : 1;
+    if (lx !== ly) return lx - ly;
+    return (x.leftMin == null ? 9999 : x.leftMin) - (y.leftMin == null ? 9999 : y.leftMin);
+  });
   var rows = shown.slice(0, 4).map(oneCard).join('');
-  if (WARN_F && !shown.length) {
+  if (!shown.length) {
+    var KN = { urge: '催单', cxl: '取消', rush: '急单', exc: '异常' };
     rows = '<div class="hm-row"><span class="lbl">' +
-      ({ urge: '催单', cxl: '取消', rush: '急单', exc: '异常' })[WARN_F] +
-      '：当前在途暂无</span></div>';
+      (WARN_F ? (KN[WARN_F] + '：当前在途暂无')
+              : '当前没有催单 / 取消 / 急单 / 异常单') +
+      '</span><span class="val">正常</span></div>';
   }
   host.innerHTML = '<section class="hm-sec">' + head + statHtml +
     rows +
