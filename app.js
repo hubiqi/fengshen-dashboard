@@ -2944,7 +2944,7 @@ function renderAlerts(a) {
     host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3>' +
       '<span class="go" onclick="alertsForce()">刷新</span></div>' +
       '<div class="hm-row"><span class="lbl">' +
-      esc((a && (a.warn || a.err)) || '未就绪') + '</span></div></section>';
+      esc((a && (a.msg || a.err)) || '未就绪') + '</span></div></section>';
     return;
   }
   var risk = a.risk || [];
@@ -2954,30 +2954,25 @@ function renderAlerts(a) {
       (a.lateN ? ' · 超时 ' + a.lateN : '') + '</span>' : '') +
     '</h3><span class="go" onclick="alertsForce()">' +
     '<i id="alertsFresh" class="fresh">刚刚</i> 立即更新</span></div>';
+  /* ★ 2026-12-07（用户「只要预警这几个就行了」+ 调度台截图）：
+     预警区顶部只留「催单 / 取消 / 急单 / 异常」四个计数，
+     口径来自后端 warn：催单=USER_ORDER_REMINDS、取消=cancelApplyOrder、
+     急单=isRushOrder、异常=EXCEPTION_APPLY。原来的在途分布/报备四行去掉。 */
+  var w4 = a.warn || {};
+  function wb(label, n, cls) {
+    return '<div class="w4 ' + cls + (n ? ' on' : '') + '">' + label +
+      '<b>' + (n || 0) + '</b></div>';
+  }
+  var statHtml = '<div class="hm-warn4">' +
+    wb('催单', w4.urge, 'w-urge') +
+    wb('取消', w4.cancel, 'w-cxl') +
+    wb('急单', w4.rush, 'w-rush') +
+    wb('异常', w4.exc, 'w-exc') + '</div>';
   if (!risk.length) {
     host.innerHTML = '<section class="hm-sec">' + head + statHtml +
-      '<div class="hm-row"><span class="lbl">' + (a.total ? '全部准时，无超时风险' : '暂无在途订单') +
+      '<div class="hm-row"><span class="lbl">' + (a.total ? '全部准时，无超时风险' : (a.msg || '暂无在途订单')) +
       '</span><span class="val">正常</span></div></section>';
     return;
-  }
-  // ★ 2026-12-06（首页盯盘）：在途 4 态 + 在途报备汇总
-  //   预警只回答"谁要超时"，但值班更需要知道【积压在哪一步】：
-  //   待分配多=没人接单，待到店多=骑手没出发，待取货多=商家出餐慢。
-  var st = a.byState || null, rp = a.reports || null;
-  var statHtml = '';
-  if (st) {
-    statHtml += '<div class="hm-row hm-state"><span class="lbl">在途分布</span>' +
-      '<span class="val hm-st4">' +
-      '<i>待分配 <b>' + (st['10'] || 0) + '</b></i>' +
-      '<i>待到店 <b>' + (st['20'] || 0) + '</b></i>' +
-      '<i>待取货 <b>' + (st['80'] || 0) + '</b></i>' +
-      '<i>配送中 <b>' + (st['30'] || 0) + '</b></i>' +
-      '</span></div>';
-  }
-  if (rp && rp.total) {
-    statHtml += '<div class="hm-row"><span class="lbl">在途报备</span><span class="val">' +
-      '商家 <b style="color:#1a6fb5">' + rp.shop + '</b> · 骑手 <b style="color:#b3541a">' +
-      rp.knight + '</b><em>共 ' + rp.total + ' 单</em></span></div>';
   }
   /* ★ 2026-12-06（用户「你就按照原版显示呀」）：
      照调度台异常单卡片的结构来 —— 单号 / 商家 / 收货地址 / 状态 / 用时 /
@@ -3052,18 +3047,7 @@ function renderAlerts(a) {
       '</div></div>';
   }
   var rows = risk.slice(0, 4).map(oneCard).join('');
-  var lateCnt = risk.filter(function (r) { return r.lateMin != null; }).length;
-  var soonCnt = risk.length - lateCnt;
-  var cntHtml = '';
-  if (lateCnt) {
-    cntHtml += '<div class="hm-row warn"><span class="lbl">已超时</span>' +
-      '<span class="val down">' + lateCnt + ' 单</span></div>';
-  }
-  if (soonCnt) {
-    cntHtml += '<div class="hm-row"><span class="lbl">即将超时</span>' +
-      '<span class="val">' + soonCnt + ' 单</span></div>';
-  }
-  host.innerHTML = '<section class="hm-sec">' + head + statHtml + cntHtml +
+  host.innerHTML = '<section class="hm-sec">' + head + statHtml +
     rows +
     (risk.length > 4 ? '<div class="hm-row"><span class="lbl">其余 ' + (risk.length - 4) +
       ' 单</span><span class="val">见运营明细</span></div>' : '') +

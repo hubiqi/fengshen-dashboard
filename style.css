@@ -1175,3 +1175,18 @@ button:focus-visible,select:focus-visible,input:focus-visible,
 /* ★ 2026-12-07：预警自动刷新 —— 标题右侧的「X 秒前」 */
 .hm-head .go .fresh{font-style:normal;color:#94a3b8;font-size:10.5px;
   font-weight:400;margin-right:5px}
+
+/* ★ 2026-12-07：预警四个计数（照调度台）催单 / 取消 / 急单 / 异常 */
+.hm-warn4{display:flex;gap:8px;padding:11px 12px 12px}
+.hm-warn4 .w4{position:relative;flex:1;text-align:center;padding:8px 2px 7px;
+  border-radius:7px;font-size:12.5px;font-weight:600;line-height:1.2;
+  border:1px solid #e2e8f0;background:#f8fafc;color:#94a3b8}
+.hm-warn4 .w4 b{display:inline-block;font-size:15px;margin-left:3px;
+  vertical-align:-1px}
+.hm-warn4 .w-urge.on{background:#fff8ec;border-color:#f0a13a;color:#b8720a}
+.hm-warn4 .w-cxl.on{background:#f1f5f9;border-color:#94a3b8;color:#475569}
+.hm-warn4 .w-rush.on{background:#fdeceb;border-color:#e05a4e;color:#c0281e}
+.hm-warn4 .w-exc.on{background:#f4f1ff;border-color:#8b7fd4;color:#5b4fc0}
+.hm-warn4 .w-urge.on::after{content:'';position:absolute;top:-4px;right:-4px;
+  width:8px;height:8px;border-radius:50%;background:#e8342b;
+  box-shadow:0 0 0 2px #fff}
