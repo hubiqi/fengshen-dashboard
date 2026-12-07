@@ -3020,8 +3020,13 @@ function renderAlerts(a) {
     var isFb = !!(r.fb && r.fb.length);
     var isLate = !isFb && r.lateMin != null;
     var seq = r.seq ? '#' + r.seq : (r.trackingId || '').slice(-6);
+    function hhmm2(ms) {
+      if (!ms) return '';
+      var d = new Date(ms);
+      return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
     var leftTxt = isFb
-      ? '待处理'
+      ? (r.done ? '已完单 ' + hhmm2(r.done) : '待处理')
       : (isLate
         ? '超时 ' + (r.lateMin < 1 ? '不到1' : Math.round(r.lateMin)) + ' 分'
         : '剩 ' + (r.leftMin < 1 ? '不到1' : Math.round(r.leftMin)) + ' 分');
@@ -3163,6 +3168,41 @@ function alertsForce() {
   }
   api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) + '&force=1' : '?force=1'))
     .then(function (a) {
+      // ★ 2026-12-07（用户「刷新一次要十多秒」）：后端改成异步触发，
+      //   这里立刻返回 {pending:true}，然后每 1.5 秒读一次缓存，
+      //   数据一到（at 比原来新）就替换，最多等 21 秒。
+      if (a && a.pending) {
+        var base = a.at || (HOME.alerts && HOME.alerts.at) || 0;
+        var n = 0;
+        if (window._alertsWait) clearInterval(window._alertsWait);
+        window._alertsWait = setInterval(function () {
+          n++;
+          api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) : ''))
+            .then(function (r) {
+              if (r && r.ok && (r.at || 0) > base) {
+                clearInterval(window._alertsWait);
+                window._alertsWait = null;
+                done();
+                HOME.alerts = r;
+                renderAlerts(r);
+                updateAlertBadge(r);
+              } else if (n >= 14) {
+                clearInterval(window._alertsWait);
+                window._alertsWait = null;
+                done();
+                if (host && HOME.alerts) renderAlerts(HOME.alerts);
+              }
+            })
+            .catch(function () {
+              if (n >= 14) {
+                clearInterval(window._alertsWait);
+                window._alertsWait = null;
+                done();
+              }
+            });
+        }, 1500);
+        return;
+      }
       done();
       HOME.alerts = a;
       renderAlerts(a);
