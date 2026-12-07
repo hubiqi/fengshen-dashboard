@@ -3175,11 +3175,26 @@ function alertsForce() {
     ALERT_POLL.busy = false;
     if (window._alertsTick) { clearInterval(window._alertsTick); window._alertsTick = null; }
   }
-  api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) + '&force=1' : '?force=1'))
+  // ★ 2026-12-07：第一次点用缓存（秒回），拿到 cached 后再点一次才强制重查
+  var _hard = !!window._alertHard;
+  window._alertHard = false;
+  api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) + '&force=1' : '?force=1') +
+      (_hard ? '&hard=1' : ''))
     .then(function (a) {
       // ★ 2026-12-07（用户「刷新一次要十多秒」）：后端改成异步触发，
       //   这里立刻返回 {pending:true}，然后每 1.5 秒读一次缓存，
       //   数据一到（at 比原来新）就替换，最多等 21 秒。
+      if (a && a.cached) {
+        // 数据还很新（25 秒内），直接给 —— 秒回，不折腾
+        window._alertHard = true;      // 再点一次就强制重查
+        done();
+        HOME.alerts = a;
+        renderAlerts(a);
+        updateAlertBadge(a);
+        var _f = document.getElementById('alertsFresh');
+        if (_f) _f.textContent = (a.age || 0) + ' 秒前';
+        return;
+      }
       if (a && a.pending) {
         var base = a.at || (HOME.alerts && HOME.alerts.at) || 0;
         var n = 0;
