@@ -3015,11 +3015,16 @@ function renderAlerts(a) {
       ' 分钟">预测 ' + txt + ' 分</em>';
   }
   function oneCard(r) {
-    var isLate = r.lateMin != null;
+    // ★ 2026-12-07：用户反馈单（异常盒子）多数是已完成单，
+    //   显示"超时 1238 分"只会误导 —— 它要的是「待处理」，不是超时。
+    var isFb = !!(r.fb && r.fb.length);
+    var isLate = !isFb && r.lateMin != null;
     var seq = r.seq ? '#' + r.seq : (r.trackingId || '').slice(-6);
-    var leftTxt = isLate
-      ? '超时 ' + (r.lateMin < 1 ? '不到1' : Math.round(r.lateMin)) + ' 分'
-      : '剩 ' + (r.leftMin < 1 ? '不到1' : Math.round(r.leftMin)) + ' 分';
+    var leftTxt = isFb
+      ? '待处理'
+      : (isLate
+        ? '超时 ' + (r.lateMin < 1 ? '不到1' : Math.round(r.lateMin)) + ' 分'
+        : '剩 ' + (r.leftMin < 1 ? '不到1' : Math.round(r.leftMin)) + ' 分');
     var DUP = { '即将超时': 1, '已超时': 1, '高价值': 1, 'gjz': 1 };
     var tags = [];
     // ★ 2026-12-06：卡点 —— 靠骑手实时位置判断，比任何标签都直接
@@ -3028,7 +3033,7 @@ function renderAlerts(a) {
     else if (r.stuck === 'rider') tags.push('<em class="t-rider">骑手未到店</em>');
     else if (r.stuck === 'near') tags.push('<em class="t-near">已到楼下</em>');
     if (isLate) tags.push('<em class="t-late">已超时</em>');
-    else if (r.leftMin <= 15) tags.push('<em class="t-risk">即将超时</em>');
+    else if (!isFb && r.leftMin != null && r.leftMin <= 15) tags.push('<em class="t-risk">即将超时</em>');
     // ★ 2026-12-06：报备原因（重写卡片时弄丢了，用户反馈「看不到异常报备的标签」）
     if (r.report && r.report.length) {
       r.report.slice(0, 2).forEach(function (x) {
@@ -3073,14 +3078,14 @@ function renderAlerts(a) {
         '<span class="ac-rider">' + esc(r.knight || '—') + '</span>' +
         (r.stateTxt ? '<span class="ac-st">' + esc(r.stateTxt) + '</span>' : '') +
         '<span class="ac-time ' + (isLate ? 'down' : '') + '">' + leftTxt +
-          (r.promise ? ' <b>' + hhmm(r.promise) + '</b>' : '') + '</span>' +
+          ((r.promise && !isFb) ? ' <b>' + hhmm(r.promise) + '</b>' : '') + '</span>' +
       '</div>' +
       '<div class="ac-r2"><span class="ac-seq">' + esc(seq) + '</span> ' +
         esc(r.shop || '—') + '</div>' +
       ((r.addr || r.customer) ? '<div class="ac-r3">送 ' +
         esc(r.addr || r.customer) + '</div>' : '') +
       '<div class="ac-r4">' +
-        pdelta(r) +
+        (isFb ? '' : pdelta(r)) +
         (r.distUser != null ? '<span>距顾客 ' + r.distUser.toFixed(1) + 'km</span>' :
           (r.distShop != null ? '<span>距商家 ' + r.distShop.toFixed(1) + 'km</span>' : '')) +
         (r.usedMin != null ? '<span>用时 ' + r.usedMin + ' 分</span>' : '') +
