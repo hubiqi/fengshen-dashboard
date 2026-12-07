@@ -2948,10 +2948,12 @@ function renderAlerts(a) {
     return;
   }
   var risk = a.risk || [];
+  // ★ 2026-12-07：加了自动轮询后，标题右侧显示「X 秒前」，手动按钮改叫「立即更新」
   var head = '<div class="hm-head"><h3>实时超时预警' +
     (a.total ? '<span class="hint">在途 ' + a.total + ' 单' +
       (a.lateN ? ' · 超时 ' + a.lateN : '') + '</span>' : '') +
-    '</h3><span class="go" onclick="alertsForce()">刷新</span></div>';
+    '</h3><span class="go" onclick="alertsForce()">' +
+    '<i id="alertsFresh" class="fresh">刚刚</i> 立即更新</span></div>';
   if (!risk.length) {
     host.innerHTML = '<section class="hm-sec">' + head + statHtml +
       '<div class="hm-row"><span class="lbl">' + (a.total ? '全部准时，无超时风险' : '暂无在途订单') +
@@ -3083,6 +3085,7 @@ function alertsForce() {
   }
   var g = host.querySelector('.go');
   if (g) { g.textContent = '更新中 0.0s'; g.removeAttribute('onclick'); }
+  ALERT_POLL.busy = true;
   var _t0 = Date.now();
   if (window._alertsTick) clearInterval(window._alertsTick);
   window._alertsTick = setInterval(function () {
@@ -3093,6 +3096,7 @@ function alertsForce() {
   }, 100);
 
   function done() {
+    ALERT_POLL.busy = false;
     if (window._alertsTick) { clearInterval(window._alertsTick); window._alertsTick = null; }
   }
   api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) + '&force=1' : '?force=1'))
@@ -3100,6 +3104,7 @@ function alertsForce() {
       done();
       HOME.alerts = a;
       renderAlerts(a);
+      updateAlertBadge(a);
     })
     .catch(function (e) {
       done();
@@ -3311,6 +3316,73 @@ function openVio() {
     .catch(function (e) { $('vioMeta').textContent = String(e).slice(0, 80); });
 }
 
+/* ★ 2026-12-07（用户「前端要能接收到后端的更新呀，不然每次都要点刷新」）：
+   后端每 55 秒刷一次缓存，前端每 25 秒读一次缓存接口（只读内存，几十毫秒），
+   两者错开，最坏 80 秒能看到新数据，正常情况下 30~60 秒。
+   用轮询而不是 SSE/WebSocket：手机端保持长连接耗电，而预警 1 分钟的延迟无所谓。 */
+var ALERT_POLL = { timer: null, badge: null, busy: false, lastAt: 0, failN: 0 };
+
+function alertPollStart() {
+  if (ALERT_POLL.timer) return;
+  ALERT_POLL.timer = setInterval(alertPollTick, 25000);
+  setTimeout(alertPollTick, 3000);          // 进页面 3 秒后先补一次
+  // 「X 秒前」每 10 秒走一次，别让文案停在原地
+  if (!ALERT_POLL.badge) {
+    ALERT_POLL.badge = setInterval(function () {
+      if (HOME.alerts) updateAlertBadge(HOME.alerts);
+    }, 10000);
+  }
+}
+
+function alertPollStop() {
+  if (ALERT_POLL.timer) { clearInterval(ALERT_POLL.timer); ALERT_POLL.timer = null; }
+}
+
+function alertPollTick() {
+  // 后台标签页不轮询；手动 force 期间也让路；运营页不用刷预警
+  if (document.hidden) return;
+  if (ALERT_POLL.busy) return;
+  if (document.body.className.indexOf('view-home') < 0) return;
+  if (!HOME.alerts) return;                  // 首屏还没拿到，等正常加载流程
+  ALERT_POLL.busy = true;
+  api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) : ''))
+    .then(function (a) {
+      ALERT_POLL.busy = false;
+      ALERT_POLL.failN = 0;
+      if (!a || !a.ok) return;
+      // 后端快照的 at 没变说明没刷新过，不重绘（避免闪）
+      if (HOME.alerts && HOME.alerts.at === a.at) return;
+      HOME.alerts = a;
+      renderAlerts(a);
+      updateAlertBadge(a);
+    })
+    .catch(function () {
+      ALERT_POLL.busy = false;
+      // 连续失败（网络断了）就退避：25s → 50s → 100s，最多 100s
+      ALERT_POLL.failN++;
+      if (ALERT_POLL.failN >= 2 && ALERT_POLL.timer) {
+        clearInterval(ALERT_POLL.timer);
+        ALERT_POLL.timer = null;
+        var wait = Math.min(100000, 25000 * Math.pow(2, ALERT_POLL.failN - 1));
+        setTimeout(function () { if (!ALERT_POLL.timer) alertPollStart(); }, wait);
+      }
+    });
+}
+
+/* 标签页切回来时立刻补一次，别等下一个周期 */
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) setTimeout(alertPollTick, 1200);
+});
+
+/* 预警数据的「刚刚更新」提示 */
+function updateAlertBadge(a) {
+  var el = document.getElementById('alertsFresh');
+  if (!el || !a || !a.at) return;
+  var sec = Math.max(0, Math.floor(Date.now() / 1000 - a.at));
+  el.textContent = sec < 60 ? (sec + ' 秒前') : (Math.floor(sec / 60) + ' 分钟前');
+  el.title = '数据时间：' + new Date(a.at * 1000).toLocaleString('zh-CN');
+}
+
 function renderHome(j) {
   var box = $('homeView');
   if (!box) return;
@@ -3438,7 +3510,8 @@ function renderHome(j) {
   }
 
   box.innerHTML = h;
-  if (HOME.alerts) renderAlerts(HOME.alerts);
+  if (HOME.alerts) { renderAlerts(HOME.alerts); updateAlertBadge(HOME.alerts); }
+  alertPollStart();
   box.querySelectorAll('[data-go]').forEach(function (el) {
     el.onclick = function (ev) {
       ev.stopPropagation();
