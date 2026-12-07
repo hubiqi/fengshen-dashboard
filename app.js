@@ -2881,6 +2881,13 @@ var HOME = { view: 'home', data: null, loading: false };
 /* ★ 2026-12-07：点击「催单/取消/急单/异常」徽章 → 下方列表只显示该类单。
    再点一次取消筛选。数据来自后端 warnList（带标记但不在超时窗口内的单）。 */
 var WARN_F = '';
+/* ★ 2026-12-07（用户「其余几单点击后也要能看到呀」）：预警列表默认只铺前 4 张，
+   点「其余 N 单」展开全部，再点「收起」回去。 */
+var ALERT_ALL = false;
+function alertsShowAll() {
+  ALERT_ALL = !ALERT_ALL;
+  if (HOME.alerts) renderAlerts(HOME.alerts);
+}
 function warnPick(k) {
   WARN_F = (WARN_F === k) ? '' : k;
   if (HOME.alerts) renderAlerts(HOME.alerts);
@@ -3078,7 +3085,7 @@ function renderAlerts(a) {
     if (lx !== ly) return lx - ly;
     return (x.leftMin == null ? 9999 : x.leftMin) - (y.leftMin == null ? 9999 : y.leftMin);
   });
-  var rows = shown.slice(0, 4).map(oneCard).join('');
+  var rows = (ALERT_ALL ? shown : shown.slice(0, 4)).map(oneCard).join('');
   if (!shown.length) {
     var KN = { urge: '催单', cxl: '取消', rush: '急单', exc: '异常' };
     rows = '<div class="hm-row"><span class="lbl">' +
@@ -3088,8 +3095,13 @@ function renderAlerts(a) {
   }
   host.innerHTML = '<section class="hm-sec">' + head + statHtml +
     rows +
-    (shown.length > 4 ? '<div class="hm-row"><span class="lbl">其余 ' + (shown.length - 4) +
-      ' 单</span><span class="val">见运营明细</span></div>' : '') +
+    (shown.length > 4 && !ALERT_ALL
+      ? '<div class="hm-row more" onclick="alertsShowAll()"><span class="lbl">其余 ' +
+        (shown.length - 4) + ' 单</span><span class="val">展开全部 ›</span></div>'
+      : (ALERT_ALL && shown.length > 4
+        ? '<div class="hm-row more" onclick="alertsShowAll()"><span class="lbl">共 ' +
+          shown.length + ' 单</span><span class="val">收起 ‹</span></div>'
+        : '')) +
     '<div class="ac-foot" onclick="alertsForce()">刷新看最新</div></section>';
 }
 
