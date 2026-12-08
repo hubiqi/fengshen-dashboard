@@ -1,6 +1,13 @@
 {
  "versions": [
   {
+   "version": "58.3.84",
+   "entry": "v/58.3.84/assets/index-DpvE-AlK.js",
+   "css": "v/58.3.84/assets/index-SgcNJQPd.css",
+   "date": "2026-12-08",
+   "notes": "保守修复误判掉线：network.html 不确定时回退 aeolus/init；cookie 仍在时多容忍几次；启动判定不确定不跳登录页"
+  },
+  {
    "version": "58.3.82",
    "entry": "v/58.3.82/assets/index-DpvE-AlK.js",
    "css": "v/58.3.82/assets/index-SgcNJQPd.css",
