@@ -2951,6 +2951,17 @@ function _money(v) {
 /* ★ 2026-12-05：实时超时预警（T0）。数据来自调度台长轮询，
    服务端每 55 秒刷一次，前端只读缓存 —— 所以这里是"秒回"，
    点「刷新」才会同步跑一次（约 8 秒）。 */
+/* ★ 2026-12-09：把 fetch 的原始异常翻译成人话。
+   之前超时会把 "AbortError: signal is aborted without reason" 原样贴在卡片上，
+   用户根本看不懂，也不知道该不该重试。 */
+function _friendlyErr(e) {
+  var s = String((e && e.message) || e || '');
+  if (/abort/i.test(s)) return '接口响应超时（服务器正在刷新数据），点「立即更新」重试';
+  if (/failed to fetch|networkerror|load failed/i.test(s)) return '网络连接失败，检查网络后点「立即更新」重试';
+  if (/HTTP 50\d/.test(s)) return '服务端暂时不可用（' + s + '），稍后重试';
+  return s.slice(0, 60) || '未知错误';
+}
+
 function renderAlerts(a) {
   var host = document.getElementById('hmAlerts');
   if (!host) return;
@@ -3179,7 +3190,7 @@ function alertsForce() {
   var _hard = !!window._alertHard;
   window._alertHard = false;
   api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) + '&force=1' : '?force=1') +
-      (_hard ? '&hard=1' : ''))
+      (_hard ? '&hard=1' : ''), { timeout: 30000 })
     .then(function (a) {
       // ★ 2026-12-07（用户「刷新一次要十多秒」）：后端改成异步触发，
       //   这里立刻返回 {pending:true}，然后每 1.5 秒读一次缓存，
@@ -3234,9 +3245,16 @@ function alertsForce() {
     })
     .catch(function (e) {
       done();
+      var _m = _friendlyErr(e);
+      // 超时/网络抖动自动重试一次（服务端 force 首次刷新常常要十几秒）
+      if (/超时|网络/.test(_m) && !window._alertRetryN) {
+        window._alertRetryN = 1;
+        setTimeout(function () { window._alertRetryN = 0; try { alertsForce(); } catch (_x) {} }, 1500);
+        return;
+      }
       if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3>' +
-        '<span class="go" onclick="alertsForce()">刷新</span></div>' +
-        '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 60)) + '</span></div></section>';
+        '<span class="go" onclick="alertsForce()">重试</span></div>' +
+        '<div class="hm-row"><span class="lbl">' + esc(_m) + '</span></div></section>';
     });
 }
 
