@@ -1,13 +1,6 @@
 {
  "versions": [
   {
-   "version": "58.3.83",
-   "entry": "v/58.3.83/assets/index-DpvE-AlK.js",
-   "css": "v/58.3.83/assets/index-SgcNJQPd.css",
-   "date": "2026-12-08",
-   "notes": "修复误判掉线：network.html 结论不确定不再判未登录；cookie 仍在时不清登录态并静默刷新；启动失败不跳登录页"
-  },
-  {
    "version": "58.3.82",
    "entry": "v/58.3.82/assets/index-DpvE-AlK.js",
    "css": "v/58.3.82/assets/index-SgcNJQPd.css",
