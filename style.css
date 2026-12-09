@@ -1263,3 +1263,7 @@ body.lock{overflow:hidden}
 
 /* ★ 2026-12-09：明细里的事实行（背单/排班/申请时间） */
 .ap-i2 .ap-facts{color:#64748b;font-weight:500;font-size:11.5px}
+
+/* ★ 2026-12-09：明细倒计时 */
+.ap-cd{font-variant-numeric:tabular-nums}
+.ap-cd-hot{color:#c2410c;font-weight:700}

@@ -3513,17 +3513,20 @@ function updateAlertBadge(a) {
 var APPLY = { data: null, loading: false, timer: null };
 
 function applyApi(path, body) {
-  var url = '/api/apply' + path;
-  var acct = (ACCT ? (url.indexOf('?') >= 0 ? '&' : '?') + 'acct=' + q(ACCT) : '');
-  if (!body) return api(url + acct);
-  if (acct) {
-    body = Object.assign({}, body);
-    body._acct = ACCT;
-  }
-  return fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  }).then(function (r) { return r.json(); });
+  // ★★ 2026-12-09 修复（用户「点保存不生效、开关关不掉」）：
+  //   原来 POST 走裸 fetch，没带 X-Api-Key / Authorization / API 前缀，
+  //   后端 _check_key 直接 403，前端只看到「保存失败」，实际什么都没发生。
+  //   现在统一走 api()，鉴权头由它负责。
+  var acct = ACCT ? ((path.indexOf('?') >= 0 ? '&' : '?') + 'acct=' + q(ACCT)) : '';
+  var url = '/api/apply' + path + acct;
+  if (!body) return api(url);
+  var b = Object.assign({}, body);
+  if (ACCT) b._acct = ACCT;
+  return api(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(b)
+  });
 }
 
 function applyWindowsText(cfg) {
@@ -3614,7 +3617,32 @@ function applyModal(html) {
   return d;
 }
 
+/* ★ 2026-12-09：明细里的倒计时，每秒刷新 —— 直接用「申请时间 + 延迟」算，
+   不依赖后端轮询，所以看起来是连续的。 */
+var AP_CD = {
+  timer: null,
+  start: function () {
+    AP_CD.stop();
+    AP_CD.tick();
+    AP_CD.timer = setInterval(AP_CD.tick, 1000);
+  },
+  stop: function () {
+    if (AP_CD.timer) { clearInterval(AP_CD.timer); AP_CD.timer = null; }
+  },
+  tick: function () {
+    var now = Date.now();
+    document.querySelectorAll('#apModal .ap-cd').forEach(function (el) {
+      var dl = Number(el.getAttribute('data-dl') || 0);
+      if (!dl) return;
+      var left = Math.round((dl - now) / 1000);
+      el.textContent = left > 0 ? ('还剩 ' + left + ' 秒执行') : '已到时间，下一轮执行';
+      el.classList.toggle('ap-cd-hot', left > 0 && left <= 30);
+    });
+  }
+};
+
 function closeApplyModal() {
+  AP_CD.stop();
   var d = $('apModal');
   if (d) d.parentNode.removeChild(d);
   document.body.classList.remove('lock');
@@ -3629,23 +3657,30 @@ function openApply() {
     // ★ 2026-12-09（用户要求）：每条显示 背单数 / 是否有排班 / 预计结论
     var rows = (j.plan || []).map(function (x) {
       var pd = x.predict || x.action;
-      var act = { approve: '预计通过', reject: '预计拒绝', skip: '不处理' }[pd] || '待定';
+      var act = { approve: '等待通过', reject: '等待拒绝', skip: '不处理' }[pd] || '待定';
+      if (pd === 'skip') act = '不处理';
       var cls = pd === 'reject' ? 'ap-no' : (pd === 'approve' ? 'ap-ok' : 'ap-skip');
-      if (x.action === 'wait') act = act + ' · 等待中';
       var facts = [];
       facts.push('背单 ' + (x.bo == null ? '—' : x.bo));
       facts.push('排班' + (x.hasShift === true ? '有' : (x.hasShift === false ? '无' : '未知')));
-      if (x.applyTime) facts.push(x.applyTime.slice(11, 16));
-      var tail = x.action === 'wait'
-        ? ('等待 ' + (x.waitSec || 0) + 's（已过 ' + (x.ageSec || 0) + 's）')
-        : (x.reason || '');
+      if (x.applyTime) facts.push(x.applyTime.slice(11, 19));   // 精确到秒
+      // ★ 2026-12-09：倒计时在前端算 —— 申请时间 + 延迟 = 执行时刻
+      var dl = 0, cdTxt = '';
+      if (x.applyTime) {
+        var t0 = new Date(String(x.applyTime).replace(/-/g, '/')).getTime();
+        if (!isNaN(t0)) dl = t0 + (x.waitSec || 0) * 1000;
+      }
+      if (x.action === 'wait' && dl) {
+        cdTxt = (x.reason ? esc(x.reason) + ' · ' : '') +
+          '<span class="ap-cd" data-dl="' + dl + '">还剩 --</span>';
+      } else {
+        cdTxt = esc(x.reason || '');
+      }
       return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
         '<em>' + esc(x.type || '') + '</em>' +
         '<span class="' + cls + '">' + esc(act) + '</span></div>' +
         '<div class="ap-i2"><b class="ap-facts">' + esc(facts.join(' · ')) + '</b>' +
-        (tail ? ' ｜ ' + esc(tail) : '') + '</div>' +
-        (x.reason && x.action !== 'wait' ? '' : (x.rule && x.rule !== 'none' ? '' : '')) +
-        '</div>';
+        (cdTxt ? ' ｜ ' + cdTxt : '') + '</div></div>';
     }).join('');
     var recent = (j.recent || []).map(function (x) {
       var act = { approve: '通过', reject: '拒绝' }[x.action] || x.action;
@@ -3656,6 +3691,7 @@ function openApply() {
         '<div class="ap-i2">' + esc(x.reason || '') + ' · ' +
         (x.ts ? new Date(x.ts * 1000).toTimeString().slice(0, 5) : '') + '</div></div>';
     }).join('');
+    AP_CD.start();
     applyModal({
       head: '<b>小休审批明细</b><em>待审批 ' + pend + ' 单 · 当前时段 ' + esc(j.period || '—') + '</em>',
       body: (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
