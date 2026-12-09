@@ -3635,8 +3635,16 @@ var AP_CD = {
       var dl = Number(el.getAttribute('data-dl') || 0);
       if (!dl) return;
       var left = Math.round((dl - now) / 1000);
-      el.textContent = left > 0 ? ('还剩 ' + left + ' 秒执行') : '已到时间，下一轮执行';
+      if (left > 0) {
+        el.textContent = '还剩 ' + left + ' 秒执行';
+      } else {
+        // ★ 2026-12-09（用户「不应该是通过中/拒绝中么」）：到点后直接说动作方向
+        var a = el.getAttribute('data-act');
+        el.textContent = a === 'approve' ? '通过中…'
+                        : (a === 'reject' ? '拒绝中…' : '执行中…');
+      }
       el.classList.toggle('ap-cd-hot', left > 0 && left <= 30);
+      el.classList.toggle('ap-cd-go', left <= 0);
     });
   }
 };
@@ -3672,7 +3680,7 @@ function openApply() {
       }
       if (x.action === 'wait' && dl) {
         cdTxt = (x.reason ? esc(x.reason) + ' · ' : '') +
-          '<span class="ap-cd" data-dl="' + dl + '">还剩 --</span>';
+          '<span class="ap-cd" data-dl="' + dl + '" data-act="' + esc(pd) + '">还剩 --</span>';
       } else {
         cdTxt = esc(x.reason || '');
       }
@@ -3682,23 +3690,36 @@ function openApply() {
         '<div class="ap-i2"><b class="ap-facts">' + esc(facts.join(' · ')) + '</b>' +
         (cdTxt ? ' ｜ ' + cdTxt : '') + '</div></div>';
     }).join('');
+    // ★ 2026-12-09（用户「最近处理怎么没有处理结果」）：
+    //   每条都要有【结果】—— 成功 / 失败 + 失败原因。
     var recent = (j.recent || []).map(function (x) {
       var act = { approve: '通过', reject: '拒绝' }[x.action] || x.action;
+      var resTxt = x.result === 'ok' ? '已成功' : (x.result === 'fail' ? '失败' : '');
+      var resCls = x.result === 'ok' ? 'ap-ok' : 'ap-no';
+      var facts = [];
+      if (x.bo != null) facts.push('背单 ' + x.bo);
+      if (x.rule) facts.push({ backorder: '背单联动', period: '时段', default: '默认', none: '无' }[x.rule] || x.rule);
+      facts.push(x.ts ? new Date(x.ts * 1000).toTimeString().slice(0, 8) : '');
       return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
-        '<em>' + esc(x.type || '') + '</em><span class="' +
-        (x.action === 'reject' ? 'ap-no' : 'ap-ok') + '">' + esc(act) +
-        (x.result === 'fail' ? '·失败' : '') + '</span></div>' +
-        '<div class="ap-i2">' + esc(x.reason || '') + ' · ' +
-        (x.ts ? new Date(x.ts * 1000).toTimeString().slice(0, 5) : '') + '</div></div>';
+        '<em>' + esc(x.type || '') + '</em>' +
+        (resTxt ? '<span class="' + resCls + '">' + esc(resTxt) + '</span>' : '') +
+        '<span style="margin-left:6px;color:#475569;font-weight:600">' + esc(act) + '</span></div>' +
+        '<div class="ap-i2"><b class="ap-facts">' + esc(facts.filter(Boolean).join(' · ')) + '</b>' +
+        (x.reason ? ' ｜ ' + esc(x.reason) : '') +
+        (x.err ? ' ｜ <span style="color:#b91c1c">' + esc(x.err) + '</span>' : '') +
+        '</div></div>';
     }).join('');
     AP_CD.start();
     applyModal({
       head: '<b>小休审批明细</b><em>待审批 ' + pend + ' 单 · 当前时段 ' + esc(j.period || '—') + '</em>',
-      body: (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
+      body: (!(APPLY.data && APPLY.data.cfg && APPLY.data.cfg.enabled)
+          ? '<div class="ap-err" style="background:#fffbeb;color:#b45309">' +
+            '⚠ 自动审批未开启 —— 下面的「通过/拒绝」只是预演，不会真的执行</div>' : '') +
+        (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
         '<div class="ap-sec">待审批（按规则预览，仅前 60 条）</div>' +
         (rows || '<div class="ap-empty">暂无待审批</div>') +
         '<div class="ap-sec">最近处理</div>' +
-        (recent || '<div class="ap-empty">还没有处理记录</div>')
+        (recent || '<div class="ap-empty">还没有处理记录' + ((APPLY.data && APPLY.data.cfg && !APPLY.data.cfg.enabled) ? '（自动审批未开启）' : '') + '</div>')
     });
   });
 }
