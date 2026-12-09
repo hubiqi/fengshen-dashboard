@@ -3621,7 +3621,8 @@ function closeApplyModal() {
 }
 
 function openApply() {
-  applyApi('').then(function (j) {
+  // ★ preview=1 才让后端跑一遍规则（要拉排班，3~5 秒），拿的是"会怎么批"的计划
+  applyApi('?preview=1').then(function (j) {
     APPLY.data = j;
     renderApplyCard();
     var pend = j.pending || 0;
