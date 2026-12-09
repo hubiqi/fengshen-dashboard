@@ -3549,6 +3549,151 @@ function loadApply(force) {
   });
 }
 
+/* ═══════════ 实时出勤（2026-12-10，从 APK 骑手列表搬过来）═══════════
+   一件事分两屏：
+     首页卡片 —— 应排 / 出勤率 / 在线 / 排班未在线（颜色说话）
+     明细弹窗 —— 站点排行 + 骑手名单（默认只看「排班了没在线」和「异常」）
+   数据 60 秒缓存在服务端，前端 30 秒自动刷一次。 */
+var ATT = { data: null, timer: null, loading: false, filter: 'issue' };
+
+function loadAtt(force) {
+  if (ATT.loading) return;
+  ATT.loading = true;
+  api('/api/attendance/live?acct=' + q(ACCT) + (force ? '&force=1' : '')).then(function (j) {
+    ATT.loading = false;
+    if (!j || !j.ok) return;
+    ATT.data = j;
+    renderAttCard();
+    var body = $('attBody');
+    if (body) paintAtt(body);
+  }).catch(function () { ATT.loading = false; });
+}
+
+function fmtDur(sec) {
+  var s = Number(sec) || 0;
+  if (!s) return '0';
+  var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? (h + 'h' + (m < 10 ? '0' : '') + m) : (m + '分');
+}
+
+function renderAttCard() {
+  var box = $('attSec');
+  if (!box) return;
+  var j = ATT.data;
+  if (!j) {
+    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>出勤</h3></div>' +
+      '<div class="hm-row"><span class="lbl">加载中…</span></div></section>';
+    return;
+  }
+  var s = j.sum || {}, p = j.period || {};
+  var rate = s.rate == null ? '—' : s.rate + '%';
+  var w = function (n) { return n > 0 && s.scheduled > 0; };
+  box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>出勤' +
+    '<span class="hint">' + esc(p.name || '') + ' · 实时</span></h3>' +
+    '<span class="go" onclick="openAtt()">明细 ›</span></div>' +
+    '<div class="hm-big hm-big4">' +
+    '<div class="hm-cell"><div class="k">应排</div><div class="v">' + (s.scheduled || 0) + '</div>' +
+    '<div class="d">' + (s.riders || 0) + ' 人可查</div></div>' +
+    '<div class="hm-cell"><div class="k">出勤率</div><div class="v">' + rate + '</div>' +
+    '<div class="d">已出勤 ' + (s.attend || 0) + '</div></div>' +
+    '<div class="hm-cell"><div class="k">在线</div><div class="v" style="color:' +
+    (s.online > 0 ? '#0f766e' : '#94a3b8') + '">' + (s.online || 0) + '</div>' +
+    '<div class="d">' + (s.zeroOrder ? '零单 ' + s.zeroOrder : '零单 0') + '</div></div>' +
+    '<div class="hm-cell"><div class="k">排班未在线</div><div class="v" style="color:' +
+    (s.notOnline > 0 ? '#c2410c' : '#94a3b8') + '">' + (s.notOnline || 0) + '</div>' +
+    '<div class="d">' + (s.exception ? '异常 ' + s.exception : '无异常') + '</div></div>' +
+    '</div></section>';
+}
+
+function openAtt() {
+  if (!ATT.data) { loadAtt(1); toast('正在取数…'); return; }
+  applyModal({
+    head: '<b>出勤明细</b><em id="attSub">' + esc((ATT.data.period || {}).name || '') +
+      ' · ' + esc(new Date(ATT.data.at * 1000).toTimeString().slice(0, 5)) + '</em>',
+    body: '<div id="attBody"></div>'
+  });
+  paintAtt($('attBody'));
+  if (!ATT.timer) {
+    ATT.timer = setInterval(function () {
+      if (!$('attBody')) { clearInterval(ATT.timer); ATT.timer = null; return; }
+      loadAtt(1);
+    }, 30000);
+  }
+}
+
+function attPick(f) {
+  ATT.filter = f;
+  var b = $('attBody');
+  if (b) paintAtt(b);
+}
+
+function paintAtt(box) {
+  var j = ATT.data;
+  if (!j || !box) return;
+  var sc = box.scrollTop;
+  var s = j.sum || {};
+  var chips = [
+    ['issue', '要盯的', (j.riders || []).filter(function (x) {
+      return (x.scheduled && x.status !== 1) || x.exception;
+    }).length],
+    ['offline', '不在线', (j.riders || []).filter(function (x) { return x.status !== 1; }).length],
+    ['zero', '在线零单', (j.riders || []).filter(function (x) {
+      return x.status === 1 && x.bo === 0 && x.orders === 0;
+    }).length],
+    ['all', '全部', (j.riders || []).length]
+  ];
+  var h = '<div class="ap-err" style="background:#f8fafc;color:#334155">应排 <b>' +
+    (s.scheduled || 0) + '</b> · 出勤 <b>' + (s.attend || 0) + '</b>（' +
+    (s.rate == null ? '—' : s.rate + '%') + '） · 在线 <b>' + (s.online || 0) +
+    '</b> · 排班未在线 <b style="color:#c2410c">' + (s.notOnline || 0) + '</b>' +
+    (j.err ? '<br>取数告警：' + esc(j.err) : '') + '</div>';
+
+  h += '<div class="ap-sec">站点<span style="font-weight:400;color:#94a3b8">（按排班未在线排序）</span></div>';
+  h += (j.sites || []).filter(function (x) { return x.scheduled > 0 || x.online > 0; })
+    .map(function (x) {
+      var cls = x.notOnline >= 5 ? 'ap-no' : (x.notOnline > 0 ? 'ap-skip' : 'ap-ok');
+      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
+        '<span class="' + cls + '">未在线 ' + x.notOnline + '</span></div>' +
+        '<div class="ap-i2"><b class="ap-facts">应排 ' + x.scheduled + ' · 出勤 ' + x.attend +
+        (x.rate == null ? '' : '（' + x.rate + '%）') + ' · 在线 ' + x.online +
+        (x.zeroOrder ? ' · 零单 ' + x.zeroOrder : '') + '</b></div></div>';
+    }).join('') || '<div class="ap-empty">暂无站点数据</div>';
+
+  h += '<div class="ap-sec">骑手</div><div class="ap-btnrow" style="margin-bottom:8px">' +
+    chips.map(function (c) {
+      return '<button class="ap-btn' + (ATT.filter === c[0] ? ' on' : ' ghost') +
+        '" style="font-size:12px;padding:5px 10px" onclick="attPick(\'' + c[0] + '\')">' +
+        c[1] + ' ' + c[2] + '</button>';
+    }).join('') + '</div>';
+
+  var list = (j.riders || []).filter(function (x) {
+    if (ATT.filter === 'all') return true;
+    if (ATT.filter === 'offline') return x.status !== 1;
+    if (ATT.filter === 'zero') return x.status === 1 && x.bo === 0 && x.orders === 0;
+    return (x.scheduled && x.status !== 1) || x.exception;
+  });
+  h += list.slice(0, 200).map(function (x) {
+    var st = x.status === 1;
+    var cls = st ? 'ap-ok' : (x.scheduled ? 'ap-no' : 'ap-skip');
+    var tags = [];
+    if (x.scheduled) tags.push(st ? '排班在线' : '排班未在线');
+    if (x.exception) tags.push('异常');
+    if (x.outCircle && st) tags.push('圈外');
+    if (st && x.orders === 0) tags.push('零单');
+    return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
+      '<em>' + esc(x.site.replace(/-UB$/, '')) + '</em>' +
+      '<span class="' + cls + '">' + esc(x.statusText) + '</span></div>' +
+      '<div class="ap-i2"><b class="ap-facts">在线 ' + fmtDur(x.onlineSec) +
+      ' · 有效 ' + fmtDur(x.validSec) + ' · 完单 ' + x.orders +
+      ' · 背单 ' + x.bo + '</b>' +
+      (tags.length ? ' ｜ ' + esc(tags.join(' · ')) : '') + '</div></div>';
+  }).join('') || '<div class="ap-empty">没有符合条件的骑手</div>';
+  if (list.length > 200) h += '<div class="ap-empty">还有 ' + (list.length - 200) + ' 人未显示</div>';
+
+  box.innerHTML = h;
+  box.scrollTop = sc;
+}
+
 function renderApplyCard() {
   var box = $('applySec');
   if (!box) return;
@@ -3929,6 +4074,7 @@ function renderHome(j) {
 
   /* ⓪ 实时超时预警（最紧急，放最前；由 renderAlerts 填充） */
   h += '<div id="hmAlerts"></div>';
+  h += '<div id="attSec"></div>';
   h += '<div id="applySec"></div>';
 
   /* ① 今日 + 昨日 合并成一张卡
@@ -4050,6 +4196,7 @@ function renderHome(j) {
 
   box.innerHTML = h;
   if (HOME.alerts) { renderAlerts(HOME.alerts); updateAlertBadge(HOME.alerts); }
+  loadAtt();
   loadApply();
   alertPollStart();
   box.querySelectorAll('[data-go]').forEach(function (el) {
