@@ -3569,11 +3569,14 @@ function loadAtt(force) {
   }).catch(function () { ATT.loading = false; });
 }
 
-function fmtDur(sec) {
-  var s = Number(sec) || 0;
-  if (!s) return '0';
-  var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-  return h ? (h + 'h' + (m < 10 ? '0' : '') + m) : (m + '分');
+/* ★ 2026-12-10：别叫 fmtDur —— 4615 行已经有一个，
+   同名会被它覆盖，出勤里显示成「60 分 0 秒」。 */
+function attDur(sec) {
+  var n = Number(sec) || 0;
+  if (!n) return '0';
+  var h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60);
+  if (h) return h + 'h' + (m < 10 ? '0' : '') + m;
+  return m + '分';
 }
 
 function renderAttCard() {
@@ -3684,7 +3687,7 @@ function paintAtt(box) {
       '<em>' + esc(x.site.replace(/-UB$/, '')) + '</em>' +
       '<span class="' + cls + '">' + esc(x.statusText) + '</span></div>' +
       '<div class="ap-i2"><b class="ap-facts">在线 ' + fmtDur(x.onlineSec) +
-      ' · 有效 ' + fmtDur(x.validSec) + ' · 完单 ' + x.orders +
+      ' · 有效 ' + attDur(x.validSec) + ' · 完单 ' + x.orders +
       ' · 背单 ' + x.bo + '</b>' +
       (tags.length ? ' ｜ ' + esc(tags.join(' · ')) : '') + '</div></div>';
   }).join('') || '<div class="ap-empty">没有符合条件的骑手</div>';
