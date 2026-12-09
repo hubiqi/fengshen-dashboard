@@ -1216,3 +1216,47 @@ button:focus-visible,select:focus-visible,input:focus-visible,
 .hm-sec .hm-row.more{cursor:pointer}
 .hm-sec .hm-row.more .val{color:#1a6fb5;font-weight:600}
 .hm-sec .hm-row.more:active{background:#f6f8fb}
+
+/* ==================== 小休审批（2026-12-09） ==================== */
+.ap-btnrow{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ap-btn{flex:1;min-width:88px;padding:9px 10px;border-radius:9px;border:1px solid #c2410c;
+  background:#fff7ed;color:#c2410c;font-size:12.5px;font-weight:600;cursor:pointer}
+.ap-btn.on{background:#c2410c;color:#fff;border-color:#c2410c}
+.ap-btn.ghost{background:#f8fafc;color:#475569;border-color:#e2e8f0}
+.ap-btn:disabled{opacity:.55}
+.ap-mask{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;
+  display:flex;align-items:center;justify-content:center;padding:14px}
+body.lock{overflow:hidden}
+.ap-panel{background:#fff;border-radius:16px;width:100%;max-width:520px;max-height:86vh;
+  display:flex;flex-direction:column;overflow:hidden}
+.ap-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:14px 16px;border-bottom:1px solid #eef2f7}
+.ap-head b{font-size:15px;color:#0f172a}
+.ap-head em{font-style:normal;font-size:11.5px;color:#94a3b8;margin-left:6px}
+.ap-x{font-size:16px;color:#94a3b8;cursor:pointer;padding:2px 6px}
+.ap-body{padding:10px 16px 18px;overflow:auto}
+.ap-sec{font-size:12px;color:#94a3b8;font-weight:600;margin:14px 0 8px}
+.ap-sec:first-child{margin-top:4px}
+.ap-item{padding:9px 0;border-bottom:1px solid #f1f5f9}
+.ap-i1{display:flex;align-items:center;gap:8px;font-size:13px;color:#0f172a}
+.ap-i1 b{font-weight:600}
+.ap-i1 em{font-style:normal;font-size:11px;color:#64748b;background:#f1f5f9;
+  padding:1px 6px;border-radius:5px}
+.ap-i1 span{margin-left:auto;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:6px}
+.ap-ok{color:#0f766e;background:#f0fdfa}
+.ap-no{color:#b91c1c;background:#fef2f2}
+.ap-skip{color:#64748b;background:#f8fafc}
+.ap-i2{font-size:11.5px;color:#94a3b8;margin-top:3px}
+.ap-empty{font-size:12.5px;color:#94a3b8;padding:12px 0}
+.ap-err{background:#fef2f2;color:#b91c1c;font-size:12px;padding:8px 10px;border-radius:8px;margin-bottom:8px}
+.ap-win{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.ap-win input[type=time]{border:1px solid #e2e8f0;border-radius:8px;padding:5px 8px;font-size:13px}
+.ap-del{border:1px solid #e2e8f0;background:#f8fafc;color:#64748b;border-radius:8px;
+  padding:5px 9px;font-size:12px;cursor:pointer}
+.ap-pr{display:flex;align-items:center;gap:8px;margin-bottom:9px;font-size:13px;color:#0f172a}
+.ap-pr>span{flex:1;display:flex;flex-direction:column}
+.ap-pr>span em{font-style:normal;font-size:10.5px;color:#94a3b8}
+.ap-pr select,.ap-pr input[type=text],.ap-pr input[type=number]{
+  border:1px solid #e2e8f0;border-radius:8px;padding:6px 8px;font-size:13px;
+  background:#fff;max-width:190px}
+.ap-actions{display:flex;gap:8px;margin-top:16px}

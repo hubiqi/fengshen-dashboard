@@ -2951,17 +2951,6 @@ function _money(v) {
 /* ★ 2026-12-05：实时超时预警（T0）。数据来自调度台长轮询，
    服务端每 55 秒刷一次，前端只读缓存 —— 所以这里是"秒回"，
    点「刷新」才会同步跑一次（约 8 秒）。 */
-/* ★ 2026-12-09：把 fetch 的原始异常翻译成人话。
-   之前超时会把 "AbortError: signal is aborted without reason" 原样贴在卡片上，
-   用户根本看不懂，也不知道该不该重试。 */
-function _friendlyErr(e) {
-  var s = String((e && e.message) || e || '');
-  if (/abort/i.test(s)) return '接口响应超时（服务器正在刷新数据），点「立即更新」重试';
-  if (/failed to fetch|networkerror|load failed/i.test(s)) return '网络连接失败，检查网络后点「立即更新」重试';
-  if (/HTTP 50\d/.test(s)) return '服务端暂时不可用（' + s + '），稍后重试';
-  return s.slice(0, 60) || '未知错误';
-}
-
 function renderAlerts(a) {
   var host = document.getElementById('hmAlerts');
   if (!host) return;
@@ -3190,7 +3179,7 @@ function alertsForce() {
   var _hard = !!window._alertHard;
   window._alertHard = false;
   api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) + '&force=1' : '?force=1') +
-      (_hard ? '&hard=1' : ''), { timeout: 30000 })
+      (_hard ? '&hard=1' : ''))
     .then(function (a) {
       // ★ 2026-12-07（用户「刷新一次要十多秒」）：后端改成异步触发，
       //   这里立刻返回 {pending:true}，然后每 1.5 秒读一次缓存，
@@ -3245,16 +3234,9 @@ function alertsForce() {
     })
     .catch(function (e) {
       done();
-      var _m = _friendlyErr(e);
-      // 超时/网络抖动自动重试一次（服务端 force 首次刷新常常要十几秒）
-      if (/超时|网络/.test(_m) && !window._alertRetryN) {
-        window._alertRetryN = 1;
-        setTimeout(function () { window._alertRetryN = 0; try { alertsForce(); } catch (_x) {} }, 1500);
-        return;
-      }
       if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3>' +
-        '<span class="go" onclick="alertsForce()">重试</span></div>' +
-        '<div class="hm-row"><span class="lbl">' + esc(_m) + '</span></div></section>';
+        '<span class="go" onclick="alertsForce()">刷新</span></div>' +
+        '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 60)) + '</span></div></section>';
     });
 }
 
@@ -3527,6 +3509,237 @@ function updateAlertBadge(a) {
   el.title = '数据时间：' + new Date(a.at * 1000).toLocaleString('zh-CN');
 }
 
+/* ==================== 小休 / 下线自动审批（2026-12-09 整合自插件） ==================== */
+var APPLY = { data: null, loading: false, timer: null };
+
+function applyApi(path, body) {
+  var url = '/api/apply' + path;
+  var acct = (ACCT ? (url.indexOf('?') >= 0 ? '&' : '?') + 'acct=' + q(ACCT) : '');
+  if (!body) return api(url + acct);
+  if (acct) {
+    body = Object.assign({}, body);
+    body._acct = ACCT;
+  }
+  return fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }).then(function (r) { return r.json(); });
+}
+
+function applyWindowsText(cfg) {
+  var ws = (cfg && cfg.windows) || [];
+  if (!ws.length) return '全天';
+  return ws.map(function (w) { return w.start + '-' + w.end; }).join(' / ');
+}
+
+function loadApply(force) {
+  if (APPLY.loading) return;
+  APPLY.loading = true;
+  applyApi('').then(function (j) {
+    APPLY.loading = false;
+    APPLY.data = j;
+    renderApplyCard();
+  }).catch(function () {
+    APPLY.loading = false;
+  });
+}
+
+function renderApplyCard() {
+  var box = $('applySec');
+  if (!box) return;
+  var j = APPLY.data;
+  if (!j || !j.ok) {
+    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>小休审批</h3></div>' +
+      '<div class="hm-row"><span class="lbl">未加载</span></div></section>';
+    return;
+  }
+  var cfg = j.cfg || {}, st = j.state || {};
+  var on = !!cfg.enabled;
+  var today = j.today || {};
+  var inWin = j.inWindow;
+  box.innerHTML = '<section class="hm-sec"><div class="hm-head">' +
+    '<h3>小休审批<span class="hint">' +
+    (on ? (inWin ? '运行中' : '已开启 · 当前不在时段') : '已关闭') +
+    ' · ' + esc(applyWindowsText(cfg)) + '</span></h3>' +
+    '<span class="go" onclick="openApply()">明细 ›</span></div>' +
+    '<div class="hm-rows">' +
+    '<div class="hm-row' + (j.pending > 0 && on ? ' warn' : '') + '"><span class="lbl">待审批</span>' +
+    '<span class="val"><b>' + (j.pending || 0) + '</b> 单<em>当前时段 ' + esc(j.period || '—') + '</em></span></div>' +
+    '<div class="hm-row"><span class="lbl">今日处理</span><span class="val">通过 ' +
+    (today.approve || 0) + ' · 拒绝 ' + (today.reject || 0) +
+    (today.fail ? ' · 失败 ' + today.fail : '') + '</span></div>' +
+    '<div class="ap-btnrow">' +
+    '<button class="ap-btn' + (on ? ' on' : '') + '" onclick="applyToggle(' + (!on) + ')">' +
+    (on ? '关闭自动审批' : '开启自动审批') + '</button>' +
+    '<button class="ap-btn ghost" onclick="openApplyCfg()">设置</button>' +
+    '<button class="ap-btn ghost" onclick="applyRunNow(this)">立即跑一轮</button>' +
+    '</div></div></section>';
+}
+
+function applyToggle(on) {
+  applyApi('/toggle', { enabled: !!on, _acct: ACCT }).then(function (r) {
+    if (r && r.ok) { loadApply(1); toast('自动审批已' + (r.enabled ? '开启' : '关闭')); }
+    else toast('操作失败');
+  });
+}
+
+function applyRunNow(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '执行中…'; }
+  applyApi('/run', { _acct: ACCT }).then(function (r) {
+    if (btn) { btn.disabled = false; btn.textContent = '立即跑一轮'; }
+    if (r && r.ok) {
+      toast(r.skipped ? ('未执行：' + r.skipped) : ('处理 ' + (r.acted || 0) + ' 单'));
+      loadApply(1);
+      if ($('apModal')) openApply();
+    } else toast((r && r.err) || '执行失败');
+  }).catch(function () {
+    if (btn) { btn.disabled = false; btn.textContent = '立即跑一轮'; }
+    toast('执行失败');
+  });
+}
+
+/* ---------- 明细弹窗 ---------- */
+function applyModal(html) {
+  var old = $('apModal');
+  if (old) old.parentNode.removeChild(old);
+  var d = document.createElement('div');
+  d.id = 'apModal';
+  d.className = 'ap-mask';
+  d.innerHTML = '<div class="ap-panel"><div class="ap-head">' + html.head +
+    '<span class="ap-x" onclick="closeApplyModal()">✕</span></div>' +
+    '<div class="ap-body">' + html.body + '</div></div>';
+  d.onclick = function (e) { if (e.target === d) closeApplyModal(); };
+  document.body.appendChild(d);
+  document.body.classList.add('lock');
+  return d;
+}
+
+function closeApplyModal() {
+  var d = $('apModal');
+  if (d) d.parentNode.removeChild(d);
+  document.body.classList.remove('lock');
+}
+
+function openApply() {
+  applyApi('').then(function (j) {
+    APPLY.data = j;
+    renderApplyCard();
+    var pend = j.pending || 0;
+    var rows = (j.plan || []).map(function (x) {
+      var act = { approve: '通过', reject: '拒绝', skip: '不处理', wait: '等待', queued: '排队' }[x.action] || x.action;
+      var cls = x.action === 'reject' ? 'ap-no' : (x.action === 'approve' ? 'ap-ok' : 'ap-skip');
+      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
+        '<em>' + esc(x.type || '') + '</em>' +
+        '<span class="' + cls + '">' + esc(act) + '</span></div>' +
+        '<div class="ap-i2">' + esc(x.reason || '') + '</div></div>';
+    }).join('');
+    var recent = (j.recent || []).map(function (x) {
+      var act = { approve: '通过', reject: '拒绝' }[x.action] || x.action;
+      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
+        '<em>' + esc(x.type || '') + '</em><span class="' +
+        (x.action === 'reject' ? 'ap-no' : 'ap-ok') + '">' + esc(act) +
+        (x.result === 'fail' ? '·失败' : '') + '</span></div>' +
+        '<div class="ap-i2">' + esc(x.reason || '') + ' · ' +
+        (x.ts ? new Date(x.ts * 1000).toTimeString().slice(0, 5) : '') + '</div></div>';
+    }).join('');
+    applyModal({
+      head: '<b>小休审批明细</b><em>待审批 ' + pend + ' 单 · 当前时段 ' + esc(j.period || '—') + '</em>',
+      body: (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
+        '<div class="ap-sec">待审批（按规则预览，仅前 60 条）</div>' +
+        (rows || '<div class="ap-empty">暂无待审批</div>') +
+        '<div class="ap-sec">最近处理</div>' +
+        (recent || '<div class="ap-empty">还没有处理记录</div>')
+    });
+  });
+}
+
+/* ---------- 设置弹窗 ---------- */
+function openApplyCfg() {
+  applyApi('').then(function (j) {
+    var cfg = j.cfg || {};
+    var PERIODS = ['早餐2', '午高峰', '下午茶1', '下午茶2', '晚高峰', '夜宵1', '夜宵2'];
+    var SPAN = { '早餐2': '08:00-10:30', '午高峰': '10:30-13:30', '下午茶1': '13:30-15:30',
+      '下午茶2': '15:30-17:30', '晚高峰': '17:30-20:00', '夜宵1': '20:00-22:00',
+      '夜宵2': '22:00-00:00' };
+    var opts = function (val) {
+      var o = [['approve', '通过'], ['reject', '拒绝'], ['', '不处理']];
+      return o.map(function (x) {
+        return '<option value="' + x[0] + '"' + (String(val || '') === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
+      }).join('');
+    };
+    var wins = (cfg.windows || []).map(function (w, i) {
+      return '<div class="ap-win" data-i="' + i + '">' +
+        '<input type="time" class="ap-ws" value="' + esc(w.start) + '">' +
+        '<span>—</span><input type="time" class="ap-we" value="' + esc(w.end) + '">' +
+        '<button class="ap-del" onclick="this.parentNode.parentNode.removeChild(this.parentNode)">删</button></div>';
+    }).join('');
+    var pacts = PERIODS.map(function (p) {
+      var v = (cfg.periodActions || {})[p] || '';
+      return '<div class="ap-pr"><span>' + p + '<em>' + SPAN[p] + '</em></span>' +
+        '<select class="ap-pa" data-p="' + p + '">' + opts(v) + '</select></div>';
+    }).join('');
+    var ta = cfg.applyTypeActions || {};
+    applyModal({
+      head: '<b>小休审批设置</b><em>改完点保存即生效</em>',
+      body:
+        '<div class="ap-sec">审批时段（可多个，窗口外自动停手）</div>' +
+        '<div id="apWins">' + wins + '</div>' +
+        '<button class="ap-btn ghost" onclick="applyAddWin()">+ 加时段</button>' +
+        '<div class="ap-sec">时段策略（骑手有排班时按这个）</div><div id="apPacts">' + pacts + '</div>' +
+        '<div class="ap-sec">申请项覆盖（留空 = 走时段策略）</div>' +
+        '<div class="ap-pr"><span>小休</span><select id="apT2">' + opts(ta['2'] || '') + '</select></div>' +
+        '<div class="ap-pr"><span>下线</span><select id="apT3">' + opts(ta['3'] || '') + '</select></div>' +
+        '<div class="ap-sec">其它</div>' +
+        '<div class="ap-pr"><span>无排班时</span><select id="apDef">' + opts(cfg.defaultAction || 'approve') + '</select></div>' +
+        '<div class="ap-pr"><span>拒绝理由</span><input id="apReason" type="text" value="' + esc(cfg.rejectReason || '') + '"></div>' +
+        '<div class="ap-pr"><span>延迟(秒)<em>小休/下线</em></span>' +
+        '<input id="apDR" type="number" value="' + (cfg.delaySecondsRest || 60) + '" style="width:70px">' +
+        '<input id="apDO" type="number" value="' + (cfg.delaySecondsOffline || 60) + '" style="width:70px"></div>' +
+        '<div class="ap-pr"><span>轮询(秒)</span><input id="apPoll" type="number" value="' + (cfg.pollSeconds || 30) + '" style="width:70px"></div>' +
+        '<div class="ap-actions"><button class="ap-btn" onclick="applySaveCfg()">保存</button>' +
+        '<button class="ap-btn ghost" onclick="closeApplyModal()">取消</button></div>'
+    });
+  });
+}
+
+function applyAddWin() {
+  var host = $('apWins');
+  if (!host) return;
+  var d = document.createElement('div');
+  d.className = 'ap-win';
+  d.innerHTML = '<input type="time" class="ap-ws" value="09:00"><span>—</span>' +
+    '<input type="time" class="ap-we" value="23:00">' +
+    '<button class="ap-del" onclick="this.parentNode.parentNode.removeChild(this.parentNode)">删</button>';
+  host.appendChild(d);
+}
+
+function applySaveCfg() {
+  var wins = [];
+  document.querySelectorAll('#apWins .ap-win').forEach(function (w) {
+    var s = w.querySelector('.ap-ws').value, e = w.querySelector('.ap-we').value;
+    if (s && e) wins.push({ start: s, end: e });
+  });
+  var pacts = {};
+  document.querySelectorAll('#apPacts .ap-pa').forEach(function (sel) {
+    pacts[sel.getAttribute('data-p')] = sel.value;
+  });
+  var cfg = {
+    windows: wins,
+    periodActions: pacts,
+    applyTypeActions: { '2': document.getElementById('apT2').value,
+                        '3': document.getElementById('apT3').value },
+    defaultAction: document.getElementById('apDef').value,
+    rejectReason: document.getElementById('apReason').value,
+    delaySecondsRest: Number(document.getElementById('apDR').value || 0),
+    delaySecondsOffline: Number(document.getElementById('apDO').value || 0),
+    pollSeconds: Number(document.getElementById('apPoll').value || 30)
+  };
+  applyApi('/config', { cfg: cfg, _acct: ACCT }).then(function (r) {
+    if (r && r.ok) { toast('设置已保存'); closeApplyModal(); loadApply(1); }
+    else toast('保存失败');
+  });
+}
+
 function renderHome(j) {
   var box = $('homeView');
   if (!box) return;
@@ -3535,6 +3748,7 @@ function renderHome(j) {
 
   /* ⓪ 实时超时预警（最紧急，放最前；由 renderAlerts 填充） */
   h += '<div id="hmAlerts"></div>';
+  h += '<div id="applySec"></div>';
 
   /* ① 今日 + 昨日 合并成一张卡
      ★ 2026-12-06（用户「我是要这两个合并显示呀。只保留第一张卡片就好」）：
@@ -3655,6 +3869,7 @@ function renderHome(j) {
 
   box.innerHTML = h;
   if (HOME.alerts) { renderAlerts(HOME.alerts); updateAlertBadge(HOME.alerts); }
+  loadApply();
   alertPollStart();
   box.querySelectorAll('[data-go]').forEach(function (el) {
     el.onclick = function (ev) {
