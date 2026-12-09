@@ -3664,10 +3664,18 @@ function openApply() {
     var pend = j.pending || 0;
     // ★ 2026-12-09（用户要求）：每条显示 背单数 / 是否有排班 / 预计结论
     var rows = (j.plan || []).map(function (x) {
+      // ★ 2026-12-09（用户「关闭状态下我们又不干预」）：
+      //   总开关关着时，我们不动手，平台会按超时自动放行 —— 明细就该如实显示。
+      var enabled = !!(APPLY.data && APPLY.data.cfg && APPLY.data.cfg.enabled);
       var pd = x.predict || x.action;
-      var act = { approve: '等待通过', reject: '等待拒绝', skip: '不处理' }[pd] || '待定';
-      if (pd === 'skip') act = '不处理';
-      var cls = pd === 'reject' ? 'ap-no' : (pd === 'approve' ? 'ap-ok' : 'ap-skip');
+      var act, cls;
+      if (!enabled) {
+        act = '不干预';
+        cls = 'ap-skip';
+      } else {
+        act = { approve: '等待通过', reject: '等待拒绝', skip: '不处理' }[pd] || '待定';
+        cls = pd === 'reject' ? 'ap-no' : (pd === 'approve' ? 'ap-ok' : 'ap-skip');
+      }
       var facts = [];
       facts.push('背单 ' + (x.bo == null ? '—' : x.bo));
       facts.push('排班' + (x.hasShift === true ? '有' : (x.hasShift === false ? '无' : '未知')));
@@ -3678,7 +3686,9 @@ function openApply() {
         var t0 = new Date(String(x.applyTime).replace(/-/g, '/')).getTime();
         if (!isNaN(t0)) dl = t0 + (x.waitSec || 0) * 1000;
       }
-      if (x.action === 'wait' && dl) {
+      if (!enabled) {
+        cdTxt = '自动审批已关闭 · 等待平台超时自动通过';
+      } else if (x.action === 'wait' && dl) {
         cdTxt = (x.reason ? esc(x.reason) + ' · ' : '') +
           '<span class="ap-cd" data-dl="' + dl + '" data-act="' + esc(pd) + '">还剩 --</span>';
       } else {
@@ -3750,10 +3760,7 @@ function openApplyCfg() {
       head: '<b>小休审批设置</b><em>改完点保存即生效</em>',
       body:
         '<div class="ap-sec">运行</div>' +
-        '<div class="ap-pr"><span>审批窗口<em>窗口外自动停手</em></span></div>' +
-        '<div id="apWins">' + wins + '</div>' +
-        '<button class="ap-btn ghost" onclick="applyAddWin()">+ 加窗口</button>' +
-        '<div class="ap-pr" style="margin-top:10px"><span>申请后延迟(秒)<em>默认 270</em></span>' +
+        '<div class="ap-pr"><span>申请后延迟(秒)<em>默认 270</em></span>' +
         '<input id="apDelay" type="number" value="' + (cfg.delaySeconds || 270) + '" style="width:80px"></div>' +
         '<div class="ap-pr"><span>轮询(秒)<em>默认 20</em></span>' +
         '<input id="apPoll" type="number" value="' + (cfg.pollSeconds || 20) + '" style="width:80px"></div>' +
@@ -3768,7 +3775,7 @@ function openApplyCfg() {
         '<input id="apBoTh" type="number" value="' + (bo.threshold || 8) + '" style="width:70px">' +
         '<em style="color:#94a3b8;font-size:11.5px">→ 强制通过</em></div>' +
 
-        '<div class="ap-sec">自定义时段（按顺序匹配，第一条命中生效）</div>' +
+        '<div class="ap-sec">自定义时段<em style="font-weight:400;color:#94a3b8">时段外不干预，交给平台超时自动处理</em></div>' +
         '<div id="apCps">' + cps + '</div>' +
         '<button class="ap-btn ghost" onclick="applyAddCp()">+ 加时段</button>' +
         '<div class="ap-pr" style="margin-top:10px"><span>都不命中时</span>' +
@@ -3807,19 +3814,25 @@ function applyAddWin() {
 }
 
 function applySaveCfg() {
-  var wins = [];
-  document.querySelectorAll('#apWins .ap-win').forEach(function (w) {
-    var s0 = w.querySelector('.ap-ws').value, e0 = w.querySelector('.ap-we').value;
-    if (s0 && e0) wins.push({ start: s0, end: e0 });
-  });
   var cps = [];
   document.querySelectorAll('#apCps .ap-win').forEach(function (w) {
     var s0 = w.querySelector('.ap-cps').value, e0 = w.querySelector('.ap-cpe').value;
     var a0 = w.querySelector('.ap-cpa').value;
     if (s0 && e0) cps.push({ start: s0, end: e0, action: a0 });
   });
+  // ★ 2026-12-09：保存前先查重叠（后端也会查，这里提前给出人话提示）
+  var toMin = function (t) { var a = String(t).split(':'); return Number(a[0]) * 60 + Number(a[1]); };
+  for (var i = 0; i < cps.length; i++) {
+    for (var j = i + 1; j < cps.length; j++) {
+      var a1 = toMin(cps[i].start), b1 = toMin(cps[i].end);
+      var a2 = toMin(cps[j].start), b2 = toMin(cps[j].end);
+      var ov = (a1 < b2 && a2 < b1) || (a1 > b1 && (a1 < b2 || b1 > a2)) ||
+               (a2 > b2 && (a2 < b1 || b2 > a1));
+      if (ov) { toast('时段重叠：' + cps[i].start + '-' + cps[i].end +
+        ' 与 ' + cps[j].start + '-' + cps[j].end); return; }
+    }
+  }
   var cfg = {
-    windows: wins,
     customPeriods: cps,
     delaySeconds: Number(document.getElementById('apDelay').value || 270),
     pollSeconds: Number(document.getElementById('apPoll').value || 20),
