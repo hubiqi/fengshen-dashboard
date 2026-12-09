@@ -3658,49 +3658,71 @@ function openApply() {
 function openApplyCfg() {
   applyApi('').then(function (j) {
     var cfg = j.cfg || {};
-    var PERIODS = ['早餐2', '午高峰', '下午茶1', '下午茶2', '晚高峰', '夜宵1', '夜宵2'];
-    var SPAN = { '早餐2': '08:00-10:30', '午高峰': '10:30-13:30', '下午茶1': '13:30-15:30',
-      '下午茶2': '15:30-17:30', '晚高峰': '17:30-20:00', '夜宵1': '20:00-22:00',
-      '夜宵2': '22:00-00:00' };
-    var opts = function (val) {
-      var o = [['approve', '通过'], ['reject', '拒绝'], ['', '不处理']];
-      return o.map(function (x) {
+    var bo = cfg.backorder || {};
+    var opts = function (val, list) {
+      return (list || [['approve', '通过'], ['reject', '拒绝'], ['', '不处理']]).map(function (x) {
         return '<option value="' + x[0] + '"' + (String(val || '') === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
       }).join('');
     };
-    var wins = (cfg.windows || []).map(function (w, i) {
-      return '<div class="ap-win" data-i="' + i + '">' +
-        '<input type="time" class="ap-ws" value="' + esc(w.start) + '">' +
+    var wins = (cfg.windows || []).map(function (w) {
+      return '<div class="ap-win"><input type="time" class="ap-ws" value="' + esc(w.start) + '">' +
         '<span>—</span><input type="time" class="ap-we" value="' + esc(w.end) + '">' +
-        '<button class="ap-del" onclick="this.parentNode.parentNode.removeChild(this.parentNode)">删</button></div>';
+        '<button class="ap-del" onclick="this.parentNode.remove()">删</button></div>';
     }).join('');
-    var pacts = PERIODS.map(function (p) {
-      var v = (cfg.periodActions || {})[p] || '';
-      return '<div class="ap-pr"><span>' + p + '<em>' + SPAN[p] + '</em></span>' +
-        '<select class="ap-pa" data-p="' + p + '">' + opts(v) + '</select></div>';
+    var cps = (cfg.customPeriods || []).map(function (w) {
+      return '<div class="ap-win">' +
+        '<input type="time" class="ap-cps" value="' + esc(w.start) + '">' +
+        '<span>—</span><input type="time" class="ap-cpe" value="' + esc(w.end) + '">' +
+        '<select class="ap-cpa" style="max-width:90px">' + opts(w.action) + '</select>' +
+        '<button class="ap-del" onclick="this.parentNode.remove()">删</button></div>';
     }).join('');
-    var ta = cfg.applyTypeActions || {};
     applyModal({
       head: '<b>小休审批设置</b><em>改完点保存即生效</em>',
       body:
-        '<div class="ap-sec">审批时段（可多个，窗口外自动停手）</div>' +
+        '<div class="ap-sec">运行</div>' +
+        '<div class="ap-pr"><span>审批窗口<em>窗口外自动停手</em></span></div>' +
         '<div id="apWins">' + wins + '</div>' +
-        '<button class="ap-btn ghost" onclick="applyAddWin()">+ 加时段</button>' +
-        '<div class="ap-sec">时段策略（骑手有排班时按这个）</div><div id="apPacts">' + pacts + '</div>' +
-        '<div class="ap-sec">申请项覆盖（留空 = 走时段策略）</div>' +
-        '<div class="ap-pr"><span>小休</span><select id="apT2">' + opts(ta['2'] || '') + '</select></div>' +
-        '<div class="ap-pr"><span>下线</span><select id="apT3">' + opts(ta['3'] || '') + '</select></div>' +
-        '<div class="ap-sec">其它</div>' +
-        '<div class="ap-pr"><span>无排班时</span><select id="apDef">' + opts(cfg.defaultAction || 'approve') + '</select></div>' +
-        '<div class="ap-pr"><span>拒绝理由</span><input id="apReason" type="text" value="' + esc(cfg.rejectReason || '') + '"></div>' +
-        '<div class="ap-pr"><span>延迟(秒)<em>小休/下线</em></span>' +
-        '<input id="apDR" type="number" value="' + (cfg.delaySecondsRest || 60) + '" style="width:70px">' +
-        '<input id="apDO" type="number" value="' + (cfg.delaySecondsOffline || 60) + '" style="width:70px"></div>' +
-        '<div class="ap-pr"><span>轮询(秒)</span><input id="apPoll" type="number" value="' + (cfg.pollSeconds || 30) + '" style="width:70px"></div>' +
+        '<button class="ap-btn ghost" onclick="applyAddWin()">+ 加窗口</button>' +
+        '<div class="ap-pr" style="margin-top:10px"><span>申请后延迟(秒)<em>默认 270</em></span>' +
+        '<input id="apDelay" type="number" value="' + (cfg.delaySeconds || 270) + '" style="width:80px"></div>' +
+        '<div class="ap-pr"><span>轮询(秒)<em>默认 20</em></span>' +
+        '<input id="apPoll" type="number" value="' + (cfg.pollSeconds || 20) + '" style="width:80px"></div>' +
+        '<div class="ap-pr"><span>是否开始自动拒绝<em>关掉后只放行、不拦人</em></span>' +
+        '<select id="apAllowRej">' + opts(cfg.allowReject === false ? '' : 'approve',
+          [['approve', '开启'], ['', '只通过不拒绝']]) + '</select></div>' +
+
+        '<div class="ap-sec">背单联动（最高优先级）</div>' +
+        '<div class="ap-pr"><span>启用</span><select id="apBoOn">' + opts(bo.enabled ? 'approve' : '',
+          [['approve', '启用'], ['', '关闭']]) + '</select></div>' +
+        '<div class="ap-pr"><span>背单数大于</span>' +
+        '<input id="apBoTh" type="number" value="' + (bo.threshold || 8) + '" style="width:70px">' +
+        '<em style="color:#94a3b8;font-size:11.5px">→ 强制通过</em></div>' +
+
+        '<div class="ap-sec">自定义时段（按顺序匹配，第一条命中生效）</div>' +
+        '<div id="apCps">' + cps + '</div>' +
+        '<button class="ap-btn ghost" onclick="applyAddCp()">+ 加时段</button>' +
+        '<div class="ap-pr" style="margin-top:10px"><span>都不命中时</span>' +
+        '<select id="apDef">' + opts(cfg.defaultAction) + '</select></div>' +
+        '<div class="ap-pr"><span>拒绝理由</span>' +
+        '<input id="apReason" type="text" value="' + esc(cfg.rejectReason || '') + '"></div>' +
         '<div class="ap-actions"><button class="ap-btn" onclick="applySaveCfg()">保存</button>' +
         '<button class="ap-btn ghost" onclick="closeApplyModal()">取消</button></div>'
     });
   });
+}
+
+function applyAddCp() {
+  var host = $('apCps');
+  if (!host) return;
+  var d = document.createElement('div');
+  d.className = 'ap-win';
+  d.innerHTML = '<input type="time" class="ap-cps" value="17:30"><span>—</span>' +
+    '<input type="time" class="ap-cpe" value="20:00">' +
+    '<select class="ap-cpa" style="max-width:90px">' +
+    '<option value="reject">拒绝</option><option value="approve">通过</option>' +
+    '<option value="">不处理</option></select>' +
+    '<button class="ap-del" onclick="this.parentNode.remove()">删</button>';
+  host.appendChild(d);
 }
 
 function applyAddWin() {
@@ -3717,23 +3739,28 @@ function applyAddWin() {
 function applySaveCfg() {
   var wins = [];
   document.querySelectorAll('#apWins .ap-win').forEach(function (w) {
-    var s = w.querySelector('.ap-ws').value, e = w.querySelector('.ap-we').value;
-    if (s && e) wins.push({ start: s, end: e });
+    var s0 = w.querySelector('.ap-ws').value, e0 = w.querySelector('.ap-we').value;
+    if (s0 && e0) wins.push({ start: s0, end: e0 });
   });
-  var pacts = {};
-  document.querySelectorAll('#apPacts .ap-pa').forEach(function (sel) {
-    pacts[sel.getAttribute('data-p')] = sel.value;
+  var cps = [];
+  document.querySelectorAll('#apCps .ap-win').forEach(function (w) {
+    var s0 = w.querySelector('.ap-cps').value, e0 = w.querySelector('.ap-cpe').value;
+    var a0 = w.querySelector('.ap-cpa').value;
+    if (s0 && e0) cps.push({ start: s0, end: e0, action: a0 });
   });
   var cfg = {
     windows: wins,
-    periodActions: pacts,
-    applyTypeActions: { '2': document.getElementById('apT2').value,
-                        '3': document.getElementById('apT3').value },
+    customPeriods: cps,
+    delaySeconds: Number(document.getElementById('apDelay').value || 270),
+    pollSeconds: Number(document.getElementById('apPoll').value || 20),
+    allowReject: document.getElementById('apAllowRej').value === 'approve',
+    backorder: {
+      enabled: document.getElementById('apBoOn').value === 'approve',
+      operator: 'gt',
+      threshold: Number(document.getElementById('apBoTh').value || 8)
+    },
     defaultAction: document.getElementById('apDef').value,
-    rejectReason: document.getElementById('apReason').value,
-    delaySecondsRest: Number(document.getElementById('apDR').value || 0),
-    delaySecondsOffline: Number(document.getElementById('apDO').value || 0),
-    pollSeconds: Number(document.getElementById('apPoll').value || 30)
+    rejectReason: document.getElementById('apReason').value
   };
   applyApi('/config', { cfg: cfg, _acct: ACCT }).then(function (r) {
     if (r && r.ok) { toast('设置已保存'); closeApplyModal(); loadApply(1); }
