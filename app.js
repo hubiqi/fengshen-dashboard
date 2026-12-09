@@ -3708,8 +3708,13 @@ function applyRecentHtml(j) {
   var enabled = !!(j.cfg && j.cfg.enabled);
   var rows = (j.recent || []).map(function (x) {
     var act = { approve: '通过', reject: '拒绝', leave: '放过' }[x.action] || x.action;
-    var resTxt = x.result === 'ok' ? '已成功' : (x.result === 'fail' ? '失败' : '');
-    var resCls = x.result === 'ok' ? 'ap-ok' : 'ap-no';
+    // ★ 2026-12-09（用户「被系统或他人点击的也要显示」）：
+    //   source=other 的是平台超时 / 插件 / 其他调度处理的，标签直接写处理人。
+    var other = x.source === 'other';
+    var resTxt = other
+      ? (x.auditor === '系统' ? '系统' : (x.auditor || '他人'))
+      : (x.result === 'ok' ? '已成功' : (x.result === 'fail' ? '失败' : ''));
+    var resCls = other ? 'ap-other' : (x.result === 'ok' ? 'ap-ok' : 'ap-no');
     var facts = [];
     if (x.bo != null) facts.push('背单 ' + x.bo);
     if (x.rule) facts.push({ backorder: '背单联动', period: '时段', default: '默认', none: '无' }[x.rule] || x.rule);
@@ -3729,8 +3734,12 @@ function applyRecentHtml(j) {
 function applyBodyHtml(j) {
   var enabled = !!(j.cfg && j.cfg.enabled);
   var td = j.today || {};
+  // ★ 2026-12-10：通过/拒绝只算我们自己的；别人（系统超时、插件、其他调度）
+  //   处理的单独列一个数，否则「通过 0」看着像什么都没发生。
   var sum = '通过 ' + (td.approve || 0) + ' · 拒绝 ' + (td.reject || 0) +
-            ' · 放过 ' + (td.leave || 0) + (td.fail ? ' · 失败 ' + td.fail : '');
+            ' · 放过 ' + (td.leave || 0) +
+            (td.fail ? ' · 失败 ' + td.fail : '') +
+            (td.other ? ' · 他人处理 ' + td.other : '');
   return (!enabled ? '<div class="ap-err" style="background:#fffbeb;color:#b45309">' +
       '⚠ 自动审批未开启 —— 下面的只是现状，不会真的执行</div>' : '') +
     (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
