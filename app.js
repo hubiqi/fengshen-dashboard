@@ -3530,8 +3530,10 @@ function applyApi(path, body) {
 }
 
 function applyWindowsText(cfg) {
-  var ws = (cfg && cfg.windows) || [];
-  if (!ws.length) return '全天';
+  // ★ 2026-12-09：时段已合并，只认 customPeriods（windows 只是旧配置兼容）
+  var ws = ((cfg && cfg.customPeriods) || []).length
+    ? cfg.customPeriods : ((cfg && cfg.windows) || []);
+  if (!ws.length) return '未设时段 · 全天';
   return ws.map(function (w) { return w.start + '-' + w.end; }).join(' / ');
 }
 
@@ -3568,8 +3570,8 @@ function renderApplyCard() {
     '<div class="hm-rows">' +
     '<div class="hm-row' + (j.pending > 0 && on ? ' warn' : '') + '"><span class="lbl">待审批</span>' +
     '<span class="val"><b>' + (j.pending || 0) + '</b> 单<em>当前时段 ' + esc(j.period || '—') + '</em></span></div>' +
-    '<div class="hm-row"><span class="lbl">今日处理</span><span class="val">通过 ' +
-    (today.approve || 0) + ' · 拒绝 ' + (today.reject || 0) +
+    '<div class="hm-row"><span class="lbl">今日处理</span><span class="val">拒绝 ' +
+    (today.reject || 0) + ' · 放过 ' + (today.leave || 0) +
     (today.fail ? ' · 失败 ' + today.fail : '') + '</span></div>' +
     '<div class="ap-btnrow">' +
     '<button class="ap-btn' + (on ? ' on' : '') + '" onclick="applyToggle(' + (!on) + ')">' +
@@ -3651,88 +3653,147 @@ var AP_CD = {
 
 function closeApplyModal() {
   AP_CD.stop();
+  if (AP_REFRESH) AP_REFRESH.stop();
   var d = $('apModal');
   if (d) d.parentNode.removeChild(d);
   document.body.classList.remove('lock');
 }
 
+/* ★★ 2026-12-09（用户「点开明细很慢」+「处理完成的也不会更新」）：
+   ① 先拿上次的数据立刻画出来（秒开），再异步拉最新替换；
+   ② 弹窗开着时每 10 秒自动刷新 —— 后台批完的单会自己从待审批里消失、
+      「最近处理」也会继续长，不用反复关掉重开。 */
+var AP_REFRESH = { timer: null };
+
+function applyPlanHtml(j) {
+  var enabled = !!(j.cfg && j.cfg.enabled);
+  return (j.plan || []).map(function (x) {
+    var pd = x.predict || x.action;
+    var act, cls;
+    if (x.action === 'leave') {
+      act = '放过'; cls = 'ap-skip';
+    } else if (!enabled) {
+      act = '不干预'; cls = 'ap-skip';
+    } else {
+      act = { approve: '等待通过', reject: '等待拒绝', skip: '不处理' }[pd] || '待定';
+      cls = pd === 'reject' ? 'ap-no' : (pd === 'approve' ? 'ap-ok' : 'ap-skip');
+    }
+    var facts = ['背单 ' + (x.bo == null ? '—' : x.bo),
+                 '排班' + (x.hasShift === true ? '有' : (x.hasShift === false ? '无' : '未知')),
+                 x.applyTime ? x.applyTime.slice(11, 19) : ''].filter(Boolean);
+    var dl = 0;
+    if (x.applyTime) {
+      var t0 = new Date(String(x.applyTime).replace(/-/g, '/')).getTime();
+      if (!isNaN(t0)) dl = t0 + (x.waitSec || 0) * 1000;
+    }
+    var cd;
+    if (x.action === 'leave') {
+      cd = '交给平台超时自动通过';
+    } else if (!enabled) {
+      cd = '自动审批已关闭 · 等待平台超时自动通过';
+    } else if (x.action === 'wait' && dl) {
+      cd = (x.reason ? esc(x.reason) + ' · ' : '') +
+        '<span class="ap-cd" data-dl="' + dl + '" data-act="' + esc(pd) + '">还剩 --</span>';
+    } else {
+      cd = esc(x.reason || '');
+    }
+    return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
+      '<em>' + esc(x.type || '') + '</em><span class="' + cls + '">' + esc(act) + '</span></div>' +
+      '<div class="ap-i2"><b class="ap-facts">' + esc(facts.join(' · ')) + '</b>' +
+      (cd ? ' ｜ ' + cd : '') + '</div></div>';
+  }).join('');
+}
+
+function applyRecentHtml(j) {
+  var enabled = !!(j.cfg && j.cfg.enabled);
+  var rows = (j.recent || []).map(function (x) {
+    var act = { approve: '通过', reject: '拒绝', leave: '放过' }[x.action] || x.action;
+    var resTxt = x.result === 'ok' ? '已成功' : (x.result === 'fail' ? '失败' : '');
+    var resCls = x.result === 'ok' ? 'ap-ok' : 'ap-no';
+    var facts = [];
+    if (x.bo != null) facts.push('背单 ' + x.bo);
+    if (x.rule) facts.push({ backorder: '背单联动', period: '时段', default: '默认', none: '无' }[x.rule] || x.rule);
+    facts.push(x.ts ? new Date(x.ts * 1000).toTimeString().slice(0, 8) : '');
+    return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
+      '<em>' + esc(x.type || '') + '</em>' +
+      (resTxt ? '<span class="' + resCls + '">' + esc(resTxt) + '</span>' : '') +
+      '<span style="margin-left:6px;color:#475569;font-weight:600">' + esc(act) + '</span></div>' +
+      '<div class="ap-i2"><b class="ap-facts">' + esc(facts.filter(Boolean).join(' · ')) + '</b>' +
+      (x.reason ? ' ｜ ' + esc(x.reason) : '') +
+      (x.err ? ' ｜ <span style="color:#b91c1c">' + esc(x.err) + '</span>' : '') +
+      '</div></div>';
+  }).join('');
+  return rows || ('<div class="ap-empty">还没有处理记录' + (enabled ? '' : '（自动审批未开启）') + '</div>');
+}
+
+function applyBodyHtml(j) {
+  var enabled = !!(j.cfg && j.cfg.enabled);
+  var td = j.today || {};
+  var sum = '通过 ' + (td.approve || 0) + ' · 拒绝 ' + (td.reject || 0) +
+            ' · 放过 ' + (td.leave || 0) + (td.fail ? ' · 失败 ' + td.fail : '');
+  return (!enabled ? '<div class="ap-err" style="background:#fffbeb;color:#b45309">' +
+      '⚠ 自动审批未开启 —— 下面的只是现状，不会真的执行</div>' : '') +
+    (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
+    '<div class="ap-sec">待审批 ' + (j.pending || 0) + ' 单<em style="font-weight:400;color:#94a3b8">（仅前 60 条）</em></div>' +
+    (applyPlanHtml(j) || '<div class="ap-empty">暂无待审批</div>') +
+    '<div class="ap-sec">今日 ' + esc(sum) + '</div>' +
+    '<div class="ap-sec">最近处理</div>' + applyRecentHtml(j);
+}
+
+function paintApplyModal(j) {
+  var old = $('apBody');
+  if (!old) return;
+  var sc = old.scrollTop;
+  old.innerHTML = applyBodyHtml(j);
+  old.scrollTop = sc;
+  var hd = $('apSub');
+  if (hd) hd.textContent = '待审批 ' + (j.pending || 0) + ' 单 · 当前时段 ' + (j.period || '—');
+  AP_CD.start();
+}
+
 function openApply() {
-  // ★ preview=1 才让后端跑一遍规则（要拉排班，3~5 秒），拿的是"会怎么批"的计划
+  // ① 秒开：有缓存立刻画
+  if (APPLY.data && (APPLY.data.plan || APPLY.data.recent)) {
+    applyModal({
+      head: '<b>小休审批明细</b><em id="apSub">待审批 ' +
+        (APPLY.data.pending || 0) + ' 单 · 当前时段 ' + esc(APPLY.data.period || '—') + '</em>',
+      body: applyBodyHtml(APPLY.data)
+    });
+    var b0 = document.querySelector('#apModal .ap-body');
+    if (b0) b0.id = 'apBody';
+    AP_CD.start();
+  }
+  // ② 拉最新
   applyApi('?preview=1').then(function (j) {
     APPLY.data = j;
     renderApplyCard();
-    var pend = j.pending || 0;
-    // ★ 2026-12-09（用户要求）：每条显示 背单数 / 是否有排班 / 预计结论
-    var rows = (j.plan || []).map(function (x) {
-      // ★ 2026-12-09（用户「关闭状态下我们又不干预」）：
-      //   总开关关着时，我们不动手，平台会按超时自动放行 —— 明细就该如实显示。
-      var enabled = !!(APPLY.data && APPLY.data.cfg && APPLY.data.cfg.enabled);
-      var pd = x.predict || x.action;
-      var act, cls;
-      if (!enabled) {
-        act = '不干预';
-        cls = 'ap-skip';
-      } else {
-        act = { approve: '等待通过', reject: '等待拒绝', skip: '不处理' }[pd] || '待定';
-        cls = pd === 'reject' ? 'ap-no' : (pd === 'approve' ? 'ap-ok' : 'ap-skip');
-      }
-      var facts = [];
-      facts.push('背单 ' + (x.bo == null ? '—' : x.bo));
-      facts.push('排班' + (x.hasShift === true ? '有' : (x.hasShift === false ? '无' : '未知')));
-      if (x.applyTime) facts.push(x.applyTime.slice(11, 19));   // 精确到秒
-      // ★ 2026-12-09：倒计时在前端算 —— 申请时间 + 延迟 = 执行时刻
-      var dl = 0, cdTxt = '';
-      if (x.applyTime) {
-        var t0 = new Date(String(x.applyTime).replace(/-/g, '/')).getTime();
-        if (!isNaN(t0)) dl = t0 + (x.waitSec || 0) * 1000;
-      }
-      if (!enabled) {
-        cdTxt = '自动审批已关闭 · 等待平台超时自动通过';
-      } else if (x.action === 'wait' && dl) {
-        cdTxt = (x.reason ? esc(x.reason) + ' · ' : '') +
-          '<span class="ap-cd" data-dl="' + dl + '" data-act="' + esc(pd) + '">还剩 --</span>';
-      } else {
-        cdTxt = esc(x.reason || '');
-      }
-      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
-        '<em>' + esc(x.type || '') + '</em>' +
-        '<span class="' + cls + '">' + esc(act) + '</span></div>' +
-        '<div class="ap-i2"><b class="ap-facts">' + esc(facts.join(' · ')) + '</b>' +
-        (cdTxt ? ' ｜ ' + cdTxt : '') + '</div></div>';
-    }).join('');
-    // ★ 2026-12-09（用户「最近处理怎么没有处理结果」）：
-    //   每条都要有【结果】—— 成功 / 失败 + 失败原因。
-    var recent = (j.recent || []).map(function (x) {
-      var act = { approve: '通过', reject: '拒绝' }[x.action] || x.action;
-      var resTxt = x.result === 'ok' ? '已成功' : (x.result === 'fail' ? '失败' : '');
-      var resCls = x.result === 'ok' ? 'ap-ok' : 'ap-no';
-      var facts = [];
-      if (x.bo != null) facts.push('背单 ' + x.bo);
-      if (x.rule) facts.push({ backorder: '背单联动', period: '时段', default: '默认', none: '无' }[x.rule] || x.rule);
-      facts.push(x.ts ? new Date(x.ts * 1000).toTimeString().slice(0, 8) : '');
-      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
-        '<em>' + esc(x.type || '') + '</em>' +
-        (resTxt ? '<span class="' + resCls + '">' + esc(resTxt) + '</span>' : '') +
-        '<span style="margin-left:6px;color:#475569;font-weight:600">' + esc(act) + '</span></div>' +
-        '<div class="ap-i2"><b class="ap-facts">' + esc(facts.filter(Boolean).join(' · ')) + '</b>' +
-        (x.reason ? ' ｜ ' + esc(x.reason) : '') +
-        (x.err ? ' ｜ <span style="color:#b91c1c">' + esc(x.err) + '</span>' : '') +
-        '</div></div>';
-    }).join('');
-    AP_CD.start();
-    applyModal({
-      head: '<b>小休审批明细</b><em>待审批 ' + pend + ' 单 · 当前时段 ' + esc(j.period || '—') + '</em>',
-      body: (!(APPLY.data && APPLY.data.cfg && APPLY.data.cfg.enabled)
-          ? '<div class="ap-err" style="background:#fffbeb;color:#b45309">' +
-            '⚠ 自动审批未开启 —— 下面的「通过/拒绝」只是预演，不会真的执行</div>' : '') +
-        (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
-        '<div class="ap-sec">待审批（按规则预览，仅前 60 条）</div>' +
-        (rows || '<div class="ap-empty">暂无待审批</div>') +
-        '<div class="ap-sec">最近处理</div>' +
-        (recent || '<div class="ap-empty">还没有处理记录' + ((APPLY.data && APPLY.data.cfg && !APPLY.data.cfg.enabled) ? '（自动审批未开启）' : '') + '</div>')
-    });
+    if (!$('apBody')) {
+      applyModal({
+        head: '<b>小休审批明细</b><em id="apSub"></em>',
+        body: '<div id="apBody"></div>'
+      });
+    }
+    paintApplyModal(j);
+    // ③ 开着就每 10 秒自己刷
+    if (!AP_REFRESH.timer) {
+      AP_REFRESH.timer = setInterval(function () {
+        if (!$('apModal')) { AP_REFRESH.stop(); return; }
+        applyApi('?preview=1').then(function (k) {
+          APPLY.data = k;
+          renderApplyCard();
+          paintApplyModal(k);
+        });
+      }, 10000);
+    }
   });
 }
+
+AP_REFRESH = {
+  timer: null,
+  stop: function () {
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+  }
+};
 
 /* ---------- 设置弹窗 ---------- */
 function openApplyCfg() {
