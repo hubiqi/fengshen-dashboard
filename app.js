@@ -3626,13 +3626,26 @@ function openApply() {
     APPLY.data = j;
     renderApplyCard();
     var pend = j.pending || 0;
+    // ★ 2026-12-09（用户要求）：每条显示 背单数 / 是否有排班 / 预计结论
     var rows = (j.plan || []).map(function (x) {
-      var act = { approve: '通过', reject: '拒绝', skip: '不处理', wait: '等待', queued: '排队' }[x.action] || x.action;
-      var cls = x.action === 'reject' ? 'ap-no' : (x.action === 'approve' ? 'ap-ok' : 'ap-skip');
+      var pd = x.predict || x.action;
+      var act = { approve: '预计通过', reject: '预计拒绝', skip: '不处理' }[pd] || '待定';
+      var cls = pd === 'reject' ? 'ap-no' : (pd === 'approve' ? 'ap-ok' : 'ap-skip');
+      if (x.action === 'wait') act = act + ' · 等待中';
+      var facts = [];
+      facts.push('背单 ' + (x.bo == null ? '—' : x.bo));
+      facts.push('排班' + (x.hasShift === true ? '有' : (x.hasShift === false ? '无' : '未知')));
+      if (x.applyTime) facts.push(x.applyTime.slice(11, 16));
+      var tail = x.action === 'wait'
+        ? ('等待 ' + (x.waitSec || 0) + 's（已过 ' + (x.ageSec || 0) + 's）')
+        : (x.reason || '');
       return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
         '<em>' + esc(x.type || '') + '</em>' +
         '<span class="' + cls + '">' + esc(act) + '</span></div>' +
-        '<div class="ap-i2">' + esc(x.reason || '') + '</div></div>';
+        '<div class="ap-i2"><b class="ap-facts">' + esc(facts.join(' · ')) + '</b>' +
+        (tail ? ' ｜ ' + esc(tail) : '') + '</div>' +
+        (x.reason && x.action !== 'wait' ? '' : (x.rule && x.rule !== 'none' ? '' : '')) +
+        '</div>';
     }).join('');
     var recent = (j.recent || []).map(function (x) {
       var act = { approve: '通过', reject: '拒绝' }[x.action] || x.action;
