@@ -3686,7 +3686,7 @@ function paintAtt(box) {
     return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
       '<em>' + esc(x.site.replace(/-UB$/, '')) + '</em>' +
       '<span class="' + cls + '">' + esc(x.statusText) + '</span></div>' +
-      '<div class="ap-i2"><b class="ap-facts">在线 ' + fmtDur(x.onlineSec) +
+      '<div class="ap-i2"><b class="ap-facts">在线 ' + attDur(x.onlineSec) +
       ' · 有效 ' + attDur(x.validSec) + ' · 完单 ' + x.orders +
       ' · 背单 ' + x.bo + '</b>' +
       (tags.length ? ' ｜ ' + esc(tags.join(' · ')) : '') + '</div></div>';
