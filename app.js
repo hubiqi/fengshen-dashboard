@@ -6371,37 +6371,254 @@ function hrFilterStaff() {
   });
 }
 
-/* ── 三方人资月维度 ───────────────────────────────────────────────────── */
-function hrRenderRecruit(d) {
-  var ms = ((d.recruit || {}).months) || [];
-  var agg = ms.filter(function (m) { return m.ym === ''; });
-  var rows = ms.filter(function (m) { return m.ym !== ''; });
-  $('hrBody').innerHTML =
-    '<div class="hint">每行 = 站点 × 招聘年月；「人资渠道」= 三方人资服务商推来的线索/面试/入职。' +
-    '数据由风神「招聘数据看板」按月汇总（近 12 个月）。</div>' +
-    (agg.length ? '<div class="hr-agg">区间合计（' + esc(agg[0].rangeFrom) + '~' + esc(agg[0].rangeTo) + '）：' +
-      '线索 ' + hrNum(agg[0].leads) + ' · 面试 ' + hrNum(agg[0].interviews) +
-      ' · 入职 ' + hrNum(agg[0].hires) + ' · 全渠道入职 ' + hrNum(agg[0].hiresAll) +
-      ' · 入职占比 ' + hrPct(agg[0].hireRatio) + ' · 结算率 ' + hrPct(agg[0].settleRate) +
-      ' · 7天留存 ' + hrNum(agg[0].r7) + '（' + hrPct(agg[0].r7Rate) + '）' +
-      ' · 15天留存 ' + hrNum(agg[0].r15) + '（' + hrPct(agg[0].r15Rate) + '）</div>' : '') +
-    '<div class="daily-wrap"><table class="hr-tbl"><thead><tr>' +
-      '<th>年月</th><th>站点</th><th>缺口</th><th>线索</th><th>面试</th><th>入职</th>' +
-      '<th>全渠道入职</th><th>入职占比</th><th>结算率</th><th>满10天</th>' +
-      '<th>7天留存</th><th>7天留存率</th><th>满15天</th><th>15天留存</th><th>15天留存率</th>' +
+/* ── 三方人资（复刻插件 workforce.js「三方人资监控」）────────────────────
+   数据：/api/hr3（后端 hr3.py 从「招募缺口管理 → 线索结果明细」拉带
+        headHunterCompanyName 的结算批次，再左连成员管理 / 运单）
+   口径与插件一致：一行 = 一个结算批次（骑手 × 结算月），人数类按骑手去重；
+        已结算 = 归因状态「成功/结算完成」且金额 > 0；待确认 = 「待确认」；
+        结算达标门槛默认 16 天（可改），待结算单价默认 2500 元/人（可改）。 */
+var HR3 = {data: null, busy: false, at: 0, target: 16, price: 2500,
+           filt: {company: '', risk: '', kw: ''}};
+
+var HR3_RISK = {
+  postLeave7:    {t: '结算后≤7天离职', c: '#dc2626'},
+  postLeave:     {t: '结算后离职',     c: '#f97316'},
+  leftUnsettled: {t: '离职未结算',     c: '#dc2626'},
+  pending7:      {t: '待结算达标',     c: '#f59e0b'},
+  reachedOn:     {t: '已达标未结算',   c: '#2563eb'},
+  near5:         {t: '即将达标',       c: '#0891b2'}
+};
+var HR3_RANK = ['postLeave7', 'postLeave', 'leftUnsettled', 'pending7', 'reachedOn', 'near5'];
+
+function hr3CfgLoad() {
+  try {
+    var t = Number(localStorage.getItem('fs_hr3_target'));
+    if (t >= 1 && t <= 90) HR3.target = Math.round(t);
+    var p = Number(localStorage.getItem('fs_hr3_price'));
+    if (p >= 1) HR3.price = Math.round(p);
+  } catch (e) { /* 偏好损坏用默认 */ }
+}
+
+function hr3Load(force) {
+  if (HR3.busy) return;
+  hr3CfgLoad();
+  HR3.busy = true;
+  var box = $('hrBody');
+  if (box) box.innerHTML = '<div class="hint">正在取三方人资数据…</div>';
+  api('/api/hr3?target=' + HR3.target + '&price=' + HR3.price).then(function (j) {
+    HR3.busy = false;
+    HR3.at = Date.now();
+    if (!j || !j.ok) {
+      if ($('hrBody')) $('hrBody').innerHTML =
+        '<div class="hint r">取数失败：' + esc((j && j.error) || '未知错误') + '</div>';
+      return;
+    }
+    HR3.data = j;
+    if (HR3.filt.company && !(j.summary || []).some(function (s) {
+      return s.company === HR3.filt.company; })) HR3.filt.company = '';
+    hr3Paint();
+  }).catch(function (e) {
+    HR3.busy = false;
+    if ($('hrBody')) $('hrBody').innerHTML =
+      '<div class="hint r">取数失败：' + esc(e && e.message ? e.message : e) + '</div>';
+  });
+}
+
+function hr3Money(v) {
+  if (v == null || v === '' || isNaN(v)) return '—';
+  var n = Number(v);
+  return n >= 10000 ? '¥' + (n / 10000).toFixed(2) + '万' : '¥' + n.toFixed(0);
+}
+
+function hr3SetTarget(v) {
+  var n = Math.round(Number(v) || 0);
+  if (n < 1 || n > 90) { alert('结算标准要 1~90 天'); hr3Paint(); return; }
+  HR3.target = n;
+  try { localStorage.setItem('fs_hr3_target', n); } catch (e) {}
+  hr3Load(true);
+}
+function hr3SetPrice(v) {
+  var n = Math.round(Number(v) || 0);
+  if (n < 1 || n > 100000) { alert('待结算单价要 1~100000 元'); hr3Paint(); return; }
+  HR3.price = n;
+  try { localStorage.setItem('fs_hr3_price', n); } catch (e) {}
+  hr3Load(true);
+}
+function hr3Sync() {
+  if (HR3.busy) return;
+  HR3.busy = true;
+  if ($('hrBody')) $('hrBody').innerHTML = '<div class="hint">正在从平台重新拉取线索（约 2~5 秒）…</div>';
+  api('/api/hr3/sync', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({})}).then(function (j) {
+    HR3.busy = false;
+    if (!j || !j.ok) {
+      alert('同步失败：' + ((j && j.error) || '未知错误'));
+      hr3Load(true);
+      return;
+    }
+    hr3Load(true);
+  }).catch(function (e) { HR3.busy = false; alert('同步失败：' + (e.message || e)); });
+}
+
+function hr3PickCompany(v) { HR3.filt.company = v; hr3Paint(); }
+function hr3PickRisk(v) { HR3.filt.risk = v; hr3Paint(); }
+function hr3Kw(v) { HR3.filt.kw = String(v || '').trim(); hr3Paint(); }
+
+function hr3Paint() {
+  var d = HR3.data || {};
+  var rows = (d.rows || []).slice();
+  var sum = d.summary || [];
+  var tot = d.total || {};
+  var meta = d.meta || {};
+  var cards = d.cards || [];
+  var f = HR3.filt;
+
+  // 明细排序：先按预警等级，再按结算金额 / 达标天数
+  rows.sort(function (a, b) {
+    var ra = a.risk ? HR3_RANK.indexOf(a.risk) + 1 : 99;
+    var rb = b.risk ? HR3_RANK.indexOf(b.risk) + 1 : 99;
+    if (ra !== rb) return ra - rb;
+    if ((b.settle_amount || 0) !== (a.settle_amount || 0)) return (b.settle_amount || 0) - (a.settle_amount || 0);
+    return (b.days || 0) - (a.days || 0);
+  });
+  var kw = f.kw.toLowerCase();
+  var show = rows.filter(function (r) {
+    if (f.company && r.company !== f.company) return false;
+    if (f.risk && r.risk !== f.risk) return false;
+    if (kw && (String(r.knight_name) + ' ' + String(r.mobile) + ' ' + String(r.team_name))
+        .toLowerCase().indexOf(kw) < 0) return false;
+    return true;
+  });
+
+  var cardHtml = '<div class="hr-cards">' + cards.map(function (c) {
+    return '<div class="card"><div class="k">' + esc(c.h) + '</div>' +
+      '<div class="v">' + hrNum(c.v) + '</div></div>';
+  }).join('') + '</div>';
+
+  var bar = '<div class="hint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">' +
+    '<span>结算标准 <input id="hr3Target" type="number" min="1" max="90" value="' + HR3.target +
+      '" style="width:58px;padding:3px 6px;border-radius:6px;border:1px solid var(--line,#30363d);background:transparent;color:inherit" ' +
+      'onchange="hr3SetTarget(this.value)"> 天</span>' +
+    '<span>待结算单价 <input id="hr3Price" type="number" min="1" value="' + HR3.price +
+      '" style="width:74px;padding:3px 6px;border-radius:6px;border:1px solid var(--line,#30363d);background:transparent;color:inherit" ' +
+      'onchange="hr3SetPrice(this.value)"> 元/人</span>' +
+    '<select onchange="hr3PickCompany(this.value)" style="padding:3px 6px;border-radius:6px;border:1px solid var(--line,#30363d);background:transparent;color:inherit">' +
+      '<option value="">全部人资商</option>' + sum.map(function (s) {
+        return '<option value="' + esc(s.company) + '"' + (f.company === s.company ? ' selected' : '') + '>' +
+          esc(s.company) + '</option>'; }).join('') + '</select>' +
+    '<select onchange="hr3PickRisk(this.value)" style="padding:3px 6px;border-radius:6px;border:1px solid var(--line,#30363d);background:transparent;color:inherit">' +
+      '<option value="">全部预警</option>' + HR3_RANK.map(function (k) {
+        return '<option value="' + k + '"' + (f.risk === k ? ' selected' : '') + '>' + HR3_RISK[k].t + '</option>';
+      }).join('') + '</select>' +
+    '<input placeholder="骑手 / 手机 / 站点" value="' + esc(f.kw) + '" oninput="hr3Kw(this.value)" ' +
+      'style="width:130px;padding:3px 8px;border-radius:6px;border:1px solid var(--line,#30363d);background:transparent;color:inherit">' +
+    '<button class="hr-btn" onclick="hr3Sync()">从平台同步</button>' +
+    '<span style="color:var(--sub)">数据 ' + hrAgo(meta.ageSec) + ' · ' + hrNum(meta.n) + ' 条 / ' +
+      hrNum(meta.riders) + ' 人</span></div>';
+
+  var COLS = [
+    ['人资商', 'company'], ['推荐', 'rec'], ['入职', 'join'], ['离职', 'left'],
+    ['在职', 'onJob'], ['离职率', 'leaveRate'], ['已结算人数', 'settledCount'],
+    ['结算金额', 'settleAmount'], ['总订单量', 'orders'], ['单均招募成本', 'avgCost'],
+    ['已结算单均成本', 'settledCost'], ['待确认人数', 'pendingCount'],
+    ['待确认≥7天', 'pending7'], ['待确认订单', 'pendingOrders'],
+    ['待结算预估', 'pendingEstimate'], ['待结算单均成本', 'pendingCost'],
+    ['结算后离职', 'postLeave'], ['其中≤7天', 'postLeave7'],
+    ['离职未结算', 'leftUnsettled'], ['已达标未结算', 'reachedOn']
+  ];
+  var MONEY = {settleAmount: 1, avgCost: 1, settledCost: 1, pendingEstimate: 1, pendingCost: 1};
+  var RISKY = {postLeave: 1, postLeave7: 1, leftUnsettled: 1};
+
+  function sumCell(s, k) {
+    var v = s[k];
+    if (k === 'leaveRate') return hrPct(v);
+    if (MONEY[k]) return hr3Money(v);
+    return hrNum(v);
+  }
+  var sumTbl = '<div class="daily-wrap"><table class="hr-tbl"><thead><tr>' +
+    COLS.map(function (c) { return '<th>' + c[0] + '</th>'; }).join('') +
     '</tr></thead><tbody>' +
-    rows.map(function (m) {
-      return '<tr><td>' + esc(m.ym) + '</td><td>' + esc(m.siteName || m.siteId) + '</td>' +
-        '<td>' + hrNum(m.gap) + '</td><td>' + hrNum(m.leads) + '</td>' +
-        '<td>' + hrNum(m.interviews) + '</td><td>' + hrNum(m.hires) + '</td>' +
-        '<td>' + hrNum(m.hiresAll) + '</td><td>' + hrPct(m.hireRatio) + '</td>' +
-        '<td>' + hrPct(m.settleRate) + '</td><td>' + hrNum(m.d10) + '</td>' +
-        '<td>' + hrNum(m.r7) + '</td><td>' + hrPct(m.r7Rate) + '</td>' +
-        '<td>' + hrNum(m.d15) + '</td><td>' + hrNum(m.r15) + '</td>' +
-        '<td>' + hrPct(m.r15Rate) + '</td></tr>';
+    sum.map(function (s) {
+      return '<tr>' + COLS.map(function (c, i) {
+        var risky = RISKY[c[1]] && s[c[1]] > 0;
+        return '<td' + (i ? '' : ' style="font-weight:600"') +
+          (risky ? ' style="color:#dc2626;font-weight:600"' : '') + '>' + sumCell(s, c[1]) + '</td>';
+      }).join('') + '</tr>';
     }).join('') +
-    '</tbody></table></div>' +
-    (rows.length ? '' : '<div class="hint">还没有招聘明细。点右上角「同步」拉取（约 3~4 分钟）。</div>');
+    (sum.length ? '<tr class="hr-total"><td>合计</td>' + COLS.slice(1).map(function (c) {
+      return '<td>' + sumCell(tot, c[1]) + '</td>'; }).join('') + '</tr>' : '') +
+    '</tbody></table></div>';
+
+  var DCOLS = ['人资商', '站点', '骑手', '是否在职', '剩余达标天数', '结算预警',
+               '结算金额', '结算月', '入职', '离职', '首跑', '达标天数', '达标单量',
+               'T-3', 'T-2', 'T-1'];
+  function riderCell(r) {
+    var nm = r.knight_name || r.mobile || ('#' + r.knight_id);
+    if (r.mobile && r.mobile.indexOf('*') < 0) {
+      return '<a href="tel:' + esc(r.mobile) + '" style="color:inherit;text-decoration:none;border-bottom:1px dotted currentColor">' +
+        esc(nm) + '</a>';
+    }
+    return esc(nm);
+  }
+  var detTbl = '<div class="daily-wrap"><table class="hr-tbl"><thead><tr>' +
+    DCOLS.map(function (h) { return '<th>' + h + '</th>'; }).join('') +
+    '</tr></thead><tbody>' +
+    show.map(function (r) {
+      var rk = HR3_RISK[r.risk];
+      return '<tr' + (r.on_job === '否' ? ' class="hr-off"' : '') + '>' +
+        '<td>' + esc(r.company) + '</td><td>' + esc(r.team_name || '—') + '</td>' +
+        '<td>' + riderCell(r) + '</td>' +
+        '<td>' + (r.on_job === '—' ? '<span class="hr-dim">—</span>' : esc(r.on_job)) + '</td>' +
+        '<td>' + (r.reached ? '<span style="color:#16a34a">已达标</span>' : hrNum(r.remain)) + '</td>' +
+        '<td>' + (rk ? '<i style="font-style:normal;color:' + rk.c + ';font-weight:600">' +
+          esc(r.risk_text || rk.t) + '</i>' : '<span class="hr-dim">—</span>') + '</td>' +
+        '<td>' + (r.settle_amount > 0 ? hr3Money(r.settle_amount) : '—') + '</td>' +
+        '<td>' + esc(r.month || '') + '</td>' +
+        '<td>' + esc(r.entry || '—') + '</td>' +
+        '<td>' + esc(r.leave || '—') + '</td>' +
+        '<td>' + esc(r.first_run || '—') + '</td>' +
+        '<td>' + hrNum(r.days) + '</td><td>' + hrNum(r.finish_orders) + '</td>' +
+        '<td>' + hrNum(r.t3) + '</td><td>' + hrNum(r.t2) + '</td><td>' + hrNum(r.t1) + '</td>' +
+        '</tr>';
+    }).join('') +
+    (show.length ? '' : '<tr><td colspan="' + DCOLS.length + '" class="hr-dim">没有符合条件的记录</td></tr>') +
+    '</tbody></table></div>';
+
+  // 旧的「按月招聘留存」（招聘数据看板）保留在折叠区
+  var ms = ((d.recruit || {}).months) || [];
+  var oldHtml = '';
+  if (ms.length) {
+    var agg = ms.filter(function (m) { return m.ym === ''; });
+    var mrows = ms.filter(function (m) { return m.ym !== ''; });
+    oldHtml = '<details style="margin-top:16px"><summary style="cursor:pointer;color:var(--sub)">' +
+      '按月招聘留存（招聘数据看板 · 近 12 个月）</summary>' +
+      (agg.length ? '<div class="hint">区间合计：线索 ' + hrNum(agg[0].leads) + ' · 面试 ' +
+        hrNum(agg[0].interviews) + ' · 入职 ' + hrNum(agg[0].hires) + ' · 7天留存 ' +
+        hrNum(agg[0].r7) + ' · 15天留存 ' + hrNum(agg[0].r15) + '</div>' : '') +
+      '<div class="daily-wrap"><table class="hr-tbl"><thead><tr><th>年月</th><th>站点</th><th>线索</th>' +
+      '<th>面试</th><th>入职</th><th>结算率</th><th>7天留存</th><th>15天留存</th></tr></thead><tbody>' +
+      mrows.map(function (m) {
+        return '<tr><td>' + esc(m.ym) + '</td><td>' + esc(m.siteName || m.siteId) + '</td><td>' +
+          hrNum(m.leads) + '</td><td>' + hrNum(m.interviews) + '</td><td>' + hrNum(m.hires) +
+          '</td><td>' + hrPct(m.settleRate) + '</td><td>' + hrNum(m.r7) + '</td><td>' +
+          hrNum(m.r15) + '</td></tr>';
+      }).join('') + '</tbody></table></div></details>';
+  }
+
+  $('hrBody').innerHTML =
+    '<div class="hint">一行 = 一个结算批次（骑手 × 结算月），人数按骑手去重。' +
+    '已结算 = 归因状态「成功 / 结算完成」且金额 &gt; 0；状态成功但金额 0 的算「确认不达标」，' +
+    '不当结算后离职。门槛 ' + HR3.target + ' 天、单价 ' + HR3.price + ' 元/人可在上面改。</div>' +
+    cardHtml + bar + sumTbl +
+    '<h4 style="margin:16px 0 6px;font-size:14px">明细（' + show.length + ' 条，按风险排序）</h4>' +
+    detTbl + oldHtml;
+}
+
+/* ── 三方人资月维度（招聘数据看板 · 旧表，仅保留渲染入口）──────────────── */
+function hrRenderRecruit(d) {
+  if (!HR3.data) { hr3Load(); return; }
+  HR3.data.recruit = d.recruit;   // 旧按月表复用同一次 /api/hr 的数据
+  hr3Paint();
 }
 
 /* ── 线索明细 ─────────────────────────────────────────────────────────── */
