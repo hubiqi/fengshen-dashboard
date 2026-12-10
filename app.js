@@ -3923,12 +3923,16 @@ function paintDuty(box) {
         ' ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
     }).join('') || '<div class="ap-empty">没有时长预警</div>';
 
-    h += '<div class="ap-sec">单量不够<em style="font-weight:400;color:#94a3b8">（剩余时间内补不齐）</em></div>';
+    h += '<div class="ap-sec">单量不够<em style="font-weight:400;color:#94a3b8">（完单+在途也不够，剩余时间内补不齐）</em></div>';
     h += ord.map(function (x) {
       return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
         '<em>' + esc(String(x.site || '').replace(/-UB$/, '')) + '</em>' +
         '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
-        '<div class="ap-i2"><b class="ap-facts">完单 ' + x.orders + ' / ' + x.orderTarget +
+        '<div class="ap-i2"><b class="ap-facts">' +
+        /* ★ 2026-12-10（用户「订单预警要加上配送中的单量再判断够不够」）：
+           只看完单会低估。手上压着 2 单在送的人，实际差多少要算上在途。 */
+        (x.bo ? '完单 ' + x.orders + ' + 在途 ' + x.bo + ' = ' + x.eff + ' / ' + x.orderTarget
+              : '完单 ' + x.orders + ' / ' + x.orderTarget) +
         ' · 差 <b style="color:#c2410c">' + x.gap + '</b> 单</b> ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
     }).join('') || '<div class="ap-empty">没有单量预警</div>';
   }
