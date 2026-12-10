@@ -1334,3 +1334,65 @@ body.lock{overflow:hidden}
   font-variant-numeric:tabular-nums}
 .sched-sum b.bad{color:#c2410c}
 .sched-sum b.ok{color:#0f766e}
+
+/* ═══ 首页主视觉「今日达成」（2026-12-10 · 驾驶舱方法论）
+   单块大面积 + 曲线 + 红黄绿灯。其余卡片一律降为普通 .hm-sec。 */
+.dash-main{padding:14px 14px 10px}
+.dash-top{margin-top:2px}
+.dash-num{display:flex;align-items:baseline;gap:10px;
+  font-size:34px;font-weight:700;letter-spacing:-1px;line-height:1.1;
+  font-variant-numeric:tabular-nums}
+.dash-cmp{font-size:12px;font-weight:600;letter-spacing:0}
+.dash-cmp.up{color:#0f766e}
+.dash-cmp.down{color:#c2410c}
+.dash-bar{height:6px;border-radius:99px;background:#eef1f6;overflow:hidden;margin:9px 0 5px}
+.dash-bar i{display:block;height:100%;border-radius:99px;
+  background:linear-gradient(90deg,#60a5fa,#2563eb);transition:width .4s ease}
+.dash-barlbl{display:flex;justify-content:space-between;font-size:11.5px;color:var(--sub)}
+.dash-barlbl b.ok{color:#0f766e}
+.dash-barlbl b.warn{color:#b7791f}
+.dash-barlbl b.bad{color:#c2410c}
+.dash-svg{width:100%;height:112px;display:block;margin:8px 0 0;overflow:visible}
+.dash-grid{stroke:#eef1f6;stroke-width:1}
+.dash-tick{fill:#a1a8b3;font-size:9px}
+.dash-l-today{fill:none;stroke:#2563eb;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
+.dash-l-yday{fill:none;stroke:#9aa4b2;stroke-width:1.4}
+.dash-l-avg{fill:none;stroke:#c7d2fe;stroke-width:1.6}
+.dash-dot{fill:#2563eb;stroke:#fff;stroke-width:1.5}
+.dash-legend{display:flex;gap:14px;font-size:11px;color:var(--sub);
+  padding:2px 0 0;margin-top:-2px}
+.dash-legend i.lg{width:9px;height:3px;border-radius:2px;display:inline-block;
+  margin-right:4px;vertical-align:2px}
+.lg-today{background:#2563eb}
+.lg-yday{background:#9aa4b2}
+.lg-avg{background:#c7d2fe}
+.dash-ks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;
+  margin:12px 0 4px;padding-top:11px;border-top:1px solid var(--line)}
+.dash-k .dk-h{font-size:11.5px;color:var(--sub);display:flex;align-items:center;gap:4px}
+.dk-dot{width:6px;height:6px;border-radius:50%;display:inline-block;flex:none}
+.dk-dot.ok{background:#16a34a}
+.dk-dot.warn{background:#f59e0b}
+.dk-dot.bad{background:#dc2626}
+.dk-dot.idle{background:#cbd5e1}
+.dash-k .dk-v{font-size:17px;font-weight:680;line-height:1.25;
+  font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.dash-k .dk-t{font-size:10.5px;color:#9aa1ab}
+.dash-foot{font-size:11px;color:var(--sub);padding-top:8px;margin-top:2px;
+  border-top:1px solid var(--line)}
+@media (max-width:380px){
+  .dash-num{font-size:29px}
+  .dash-ks{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* 目标设置弹窗 */
+.dt-tip{font-size:12px;color:var(--sub);line-height:1.6;margin-bottom:12px}
+.dt-row{display:flex;align-items:center;gap:10px;padding:9px 0;
+  border-bottom:1px solid var(--line);font-size:13.5px}
+.dt-row span{flex:1;color:var(--fg)}
+.dt-row input{width:88px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;
+  font-size:14px;text-align:right;font-variant-numeric:tabular-nums;
+  background:#fff;color:var(--fg)}
+.dt-row em{font-style:normal;font-size:12px;color:var(--sub);width:42px}
+.dt-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.dt-btns button{padding:9px 18px;border-radius:10px;border:1px solid var(--line);
+  background:#fff;font-size:13.5px;cursor:pointer}
+.dt-btns button.primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600}

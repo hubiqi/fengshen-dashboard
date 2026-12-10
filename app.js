@@ -4765,13 +4765,224 @@ function applySaveCfg() {
   });
 }
 
+/* ═══════════ 首页主视觉：今日达成（2026-12-10）
+   依据 docs/驾驶舱参考.md（帆软方法论）：
+     · 单个主视觉占视觉重心，其余指标降为次要
+     · 每个指标都有【目标值】，用红黄绿灯代替「比昨天好还是差」
+     · 时间趋势用折线（今日 / 昨日 / 近 7 日均值三条累计曲线）
+   ⚠ 纪律：本区只做渲染，取数全在 loadIntraday()；渲染函数里不许出现 api( */
+var DASH = { data: null, loading: false, lastMs: 0 };
+
+/* 目标值：存本地（每个看板用户自己的经营目标，不该污染别人的库） */
+var LS_TGT = 'fs_dash_tgt';
+var TGT_DEF = { t8: 96.5, likt: 99.5, dissat: 1.0, eff: 35, orders: 0 };
+
+function dashTgt() {
+  var o = {};
+  for (var k in TGT_DEF) o[k] = TGT_DEF[k];
+  try {
+    var s = localStorage.getItem(LS_TGT);
+    if (s) {
+      var j = JSON.parse(s);
+      for (var kk in j) {
+        if (j[kk] != null && !isNaN(Number(j[kk]))) o[kk] = Number(j[kk]);
+      }
+    }
+  } catch (e) { /* 坏数据就用默认 */ }
+  return o;
+}
+
+function dashTgtSave(o) {
+  try { localStorage.setItem(LS_TGT, JSON.stringify(o)); } catch (e) { /* 无所谓 */ }
+}
+
+/* 灯：达标绿 / 差一点黄 / 不达标红。higher=目标越高越好 */
+function dashLight(cur, tgt, higher, tol) {
+  if (cur == null || !isFinite(cur) || !tgt) return ['idle', '—'];
+  var ok = higher ? cur >= tgt : cur <= tgt;
+  if (ok) return ['ok', '达标'];
+  var d = higher ? (tgt - cur) : (cur - tgt);
+  var near = d <= (tol == null ? (higher ? 1 : 0.5) : tol);
+  return [near ? 'warn' : 'bad', near ? '差一点' : '未达标'];
+}
+
+function loadIntraday(force) {
+  if (DASH.loading) return;
+  DASH.loading = true;
+  var t0 = Date.now();
+  api('/api/intraday?acct=' + q(ACCT) + (force ? '&force=1' : '')).then(function (j) {
+    DASH.loading = false;
+    if (!j || !j.ok) return;
+    DASH.data = j;
+    DASH.lastMs = Date.now() - t0;
+    renderDashMain();
+  }).catch(function () { DASH.loading = false; });
+}
+
+/* 三条累计曲线的 SVG。宽自适应，高 108。 */
+function dashCurve(d) {
+  if (!d || !d.today) return '';
+  var W = 400, H = 112, PL = 6, PR = 10, PT = 10, PB = 20;
+  var closed = Math.max(1, Math.min(24, d.closed || 24));
+  var mx = 1;
+  ['today', 'ydayCum', 'avg7'].forEach(function (k) {
+    for (var i = 0; i < closed; i++) if (d[k] && d[k][i] > mx) mx = d[k][i];
+  });
+  mx = mx * 1.12;
+  function px(i) { return PL + (W - PL - PR) * (i / 23); }
+  function py(v) { return PT + (H - PT - PB) * (1 - v / mx); }
+  function line(k, cls, dash) {
+    var pts = [];
+    for (var i = 0; i < closed; i++) {
+      var v = (d[k] && d[k][i]) || 0;
+      pts.push(px(i).toFixed(1) + ',' + py(v).toFixed(1));
+    }
+    if (pts.length < 2) return '';
+    return '<polyline class="' + cls + '" points="' + pts.join(' ') + '"' +
+      (dash ? ' stroke-dasharray="4 3"' : '') + '/>';
+  }
+  var iNow = closed - 1;
+  var vNow = (d.today && d.today[iNow]) || 0;
+  var yNow = (d.ydayCum && d.ydayCum[iNow]) || 0;
+  var aNow = (d.avg7 && d.avg7[iNow]) || 0;
+  var ticks = '';
+  [0, 6, 12, 18].forEach(function (h) {
+    if (h > iNow) return;
+    var x = px(h);
+    ticks += '<line class="dash-grid" x1="' + x + '" y1="' + PT + '" x2="' + x +
+      '" y2="' + (H - PB) + '"/>' +
+      '<text class="dash-tick" x="' + x + '" y="' + (H - 6) + '" text-anchor="middle">' +
+      h + '时</text>';
+  });
+  return '<svg class="dash-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
+    ticks +
+    line('avg7', 'dash-l-avg', true) +
+    line('ydayCum', 'dash-l-yday', true) +
+    line('today', 'dash-l-today', false) +
+    '<circle class="dash-dot" cx="' + px(iNow).toFixed(1) + '" cy="' + py(vNow).toFixed(1) + '" r="3.2"/>' +
+    '</svg>' +
+    '<div class="dash-legend">' +
+    '<span><i class="lg lg-today"></i>今日 ' + num(vNow) + '</span>' +
+    '<span><i class="lg lg-yday"></i>昨日同期 ' + num(yNow) + '</span>' +
+    '<span><i class="lg lg-avg"></i>' + (d.avgDays || 7) + '日均 ' + num(aNow) + '</span>' +
+    '</div>';
+}
+
+function renderDashMain(j) {
+  var host = $('dashMain');
+  if (!host) return;
+  var d = DASH.data, tgt = dashTgt();
+  var t = (j && j.q_today) || HOME.data && HOME.data.q_today || {};
+  var y = (j && j.q_yday) || HOME.data && HOME.data.q_yday || {};
+  var now = (d && d.now) || {};
+  var orders = now.today || (t.orders || 0);
+  var base = tgt.orders ? tgt.orders : (now.avg7 || 0);
+  var baseTag = tgt.orders ? '目标' : '近' + ((d && d.avgDays) || 7) + '日同时段';
+  var prog = base ? Math.min(100, orders * 100 / base) : 0;
+  var gap = base ? (orders - base) : null;
+
+  var eff = (t.orders && t.riders) ? t.orders / t.riders : null;
+  /* ⚠ metrics 接口的 t8/likt/dissat 是 0~1 的小数，目标值存的是百分数，
+     这里必须 ×100 再比，否则「99.9% vs 目标 99.5」会被判成未达标（2026-12-10 实测）。 */
+  function _pc(v) { return (v == null || !isFinite(v)) ? null : v * 100; }
+  var rows = [
+    ['准时率', _pc(t.t8), tgt.t8, true, 1, pct(t.t8, 1)],
+    ['妥投率', _pc(t.likt), tgt.likt, true, 0.3, pct(t.likt, 1)],
+    ['不满率', _pc(t.dissat), tgt.dissat, false, 0.5, pct(t.dissat, 2)],
+    ['人效', eff, tgt.eff, true, 2, eff == null ? '—' : eff.toFixed(1)]
+  ];
+  var lights = '';
+  rows.forEach(function (r) {
+    var L = dashLight(r[1], r[2], r[3], r[4]);
+    lights += '<div class="dash-k">' +
+      '<div class="dk-h">' + r[0] + '<i class="dk-dot ' + L[0] + '"></i></div>' +
+      '<div class="dk-v">' + r[5] + '</div>' +
+      '<div class="dk-t">目标 ' + (r[3] ? '≥' : '≤') + r[2] + (r[0] === '人效' ? '' : '%') + '</div>' +
+      '</div>';
+  });
+
+  var yv = (y && y.orders) || 0;
+  var cmp = '';
+  if (d && d.now) {
+    var g = d.now.gap;
+    cmp = '<span class="dash-cmp ' + (g >= 0 ? 'up' : 'down') + '">' +
+      (g >= 0 ? '↑ 领先昨日 ' : '↓ 落后昨日 ') + fmtNumShort(Math.abs(g)) + ' 单</span>';
+  }
+
+  host.innerHTML = '<section class="hm-sec dash-main">' +
+    '<div class="hm-head"><h3>今日达成' + hmDot('waybill') +
+    '<span class="hint">' + esc((d && d.date) || (j && j.today) || '') + ' 截至 ' + hhmmNow() + '</span></h3>' +
+    '<span class="go" onclick="openDashTgt()">目标 ⚙</span></div>' +
+    '<div class="dash-top">' +
+    '<div class="dash-num" onclick="setView(\'ops\');window.scrollTo(0,0)" style="cursor:pointer">' + fmtNumShort(orders) + cmp + '</div>' +
+    '<div class="dash-bar"><i style="width:' + prog.toFixed(1) + '%"></i></div>' +
+    '<div class="dash-barlbl"><span>' + baseTag + ' ' + fmtNumShort(base) + '</span>' +
+    '<span>达成 <b class="' + (gap >= 0 ? 'ok' : (prog >= 90 ? 'warn' : 'bad')) + '">' +
+    prog.toFixed(0) + '%</b>' + (gap == null ? '' :
+      '（' + (gap >= 0 ? '超 ' : '差 ') + fmtNumShort(Math.abs(gap)) + '）') + '</span></div>' +
+    dashCurve(d) +
+    '</div>' +
+    '<div class="dash-ks">' + lights + '</div>' +
+    '<div class="dash-foot">单均复合 ' +
+      (t.duration != null ? Number(t.duration).toFixed(0) + 's' : '—') +
+      ' · 平台完单 ' + fmtNumShort(t.ordersPlat) +
+      ' · 在册骑手 ' + fmtNumShort(t.riders) +
+      (DASH.lastMs ? ' · ' + DASH.lastMs + 'ms' : '') + '</div>' +
+    '</section>';
+}
+
+function hhmmNow() {
+  var d0 = new Date();
+  return ('0' + d0.getHours()).slice(-2) + ':' + ('0' + d0.getMinutes()).slice(-2);
+}
+
+/* 目标值设置弹窗 —— 用户自己的经营目标，只存本地 */
+function openDashTgt() {
+  var t = dashTgt();
+  var f = function (id, label, v, unit) {
+    return '<label class="dt-row"><span>' + label + '</span>' +
+      '<input id="' + id + '" type="number" step="0.1" value="' + v + '">' +
+      '<em>' + unit + '</em></label>';
+  };
+  applyModal({ head: '首页目标值', body:
+    '<div class="dt-tip">达标显示绿点，差一点黄，超线红。' +
+    '「单量目标」留 0 表示用「近 7 日同时段」作基准。</div>' +
+    f('dtT8', '准时率 ≥', t.t8, '%') +
+    f('dtLikt', '妥投率 ≥', t.likt, '%') +
+    f('dtDs', '不满率 ≤', t.dissat, '%') +
+    f('dtEff', '人效 ≥', t.eff, '单/人') +
+    f('dtOrders', '单量目标', t.orders, '单') +
+    '<div class="dt-btns"><button onclick="closeApplyModal()">取消</button>' +
+    '<button class="primary" onclick="dashTgtApply()">保存</button></div>' });
+}
+
+function dashTgtApply() {
+  var g = function (id) {
+    var n = Number((document.getElementById(id) || {}).value);
+    return isFinite(n) ? n : 0;
+  };
+  var o = { t8: g('dtT8'), likt: g('dtLikt'), dissat: g('dtDs'),
+            eff: g('dtEff'), orders: g('dtOrders') };
+  if (o.t8 <= 0 || o.t8 > 100 || o.likt <= 0 || o.likt > 100) { toast('比例要在 0~100 之间'); return; }
+  dashTgtSave(o);
+  closeApplyModal();
+  toast('目标已保存');
+  renderDashMain();
+}
+
 function renderHome(j) {
   var box = $('homeView');
   if (!box) return;
   var t = j.q_today, y = j.q_yday;
   var h = '';
 
-  /* ⓪ 实时超时预警（最紧急，放最前；由 renderAlerts 填充） */
+  /* ⓪ 主视觉：今日达成 —— 结果优先。依据帆软驾驶舱方法论：
+     核心指标放最前、单块大面积 + 时间趋势曲线，其余降为次要。
+     ★ 2026-12-10：原来的「今日 KPI 六格」并进这里（指标 12 → 9），
+       单量从「两个数字」变成「进度条 + 三条累计曲线 + 落后多少单」。 */
+  h += '<div id="dashMain"></div>';
+
+  /* ① 实时超时预警（操作型最紧急，紧跟主视觉） */
   h += '<div id="hmAlerts"></div>';
 
   /* ① 今日运营状态：出勤 / 值班 / 审批 收进【同一张卡】，用分隔线切开。
@@ -4790,31 +5001,6 @@ function renderHome(j) {
      原来是「今日」和「昨日」两张卡并排，同一批指标显示两遍 —— 完单 526 下面挂
      「昨日 10,191」，再往下整张卡又写一遍 10,191，纯属重复。
      现在一张卡：每格大数是今日实时，底下小字是昨日同指标，一眼就能比。 */
-  var _now = new Date();
-  var _hhmm = ('0' + _now.getHours()).slice(-2) + ':' + ('0' + _now.getMinutes()).slice(-2);
-  function cell(k, v, yv, small) {
-    return '<div class="hm-cell"><div class="k">' + k + '</div>' +
-      '<div class="v">' + v + (small ? '<small>' + small + '</small>' : '') + '</div>' +
-      '<div class="d">' + (yv ? '昨日 ' + yv : '') + '</div></div>';
-  }
-  h += '<section class="hm-sec" data-go="ops">' +
-    '<div class="hm-head"><h3>今日 ' + esc(j.today) + hmDot('waybill') +
-    ' <span class="hint" style="font-weight:400">截至 ' + _hhmm + '</span></h3>' +
-    '<span class="go" data-go="ops">运营明细 ›</span></div>';
-  h += '<div class="hm-big hm-big6">';
-  h += cell('完单', num(t && t.orders), y ? num(y.orders) : '');
-  h += cell('准时率', pct(t && t.t8, 1), y ? pct(y.t8, 1) : '');
-  h += cell('妥投率', pct(t && t.likt, 1), y ? pct(y.likt, 1) : '');
-  h += cell('不满率', pct(t && t.dissat, 3), y ? pct(y.dissat, 3) : '');
-  h += cell('单均复合', (t && t.duration != null ? Number(t.duration).toFixed(0) : '—'), 
-            (y && y.duration != null ? Number(y.duration).toFixed(0) + 's' : ''), 's');
-  /* ★ 2026-12-10：原来这格是「出勤骑手 N 人」，跟上面出勤卡的
-     「应排/在线/排班未在线」是同一件事的两个口径，两个数摆一起会打架。
-     换成人效（单/人）—— 这个维度首页原来完全没有。 */
-  var _eff = (t && t.orders && t.riders) ? (t.orders / t.riders).toFixed(1) : null;
-  var _effY = (y && y.orders && y.riders) ? (y.orders / y.riders).toFixed(1) : null;
-  h += cell('人效', _eff == null ? '—' : _eff, _effY == null ? '' : _effY, ' 单/人');
-  h += '</div></section>';
 
   /* ② 业务摘要：质量 / 财务 / 人事 三小卡（只放「一眼看出好坏」的数字） */
   h += '<div class="dash-biz" id="bizSec"></div>';
@@ -4827,6 +5013,8 @@ function renderHome(j) {
      首页只回答一个问题 ——「今天跑得怎么样」。搬运代码见 renderOpsSummary()。 */
 
   box.innerHTML = h;
+  renderDashMain(j);
+  loadIntraday();
   renderBizCards(j);
   renderSysLine(j);
   renderOpsSummary(j);
