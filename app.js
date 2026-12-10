@@ -6490,7 +6490,8 @@ function hr3Paint() {
     return true;
   });
 
-  var cardHtml = '<div class="hr-cards">' + cards.map(function (c) {
+  var cardHtml = '<div class="hr-cards" style="grid-template-columns:repeat(3,minmax(0,1fr))">' +
+    cards.map(function (c) {
     return '<div class="card"><div class="k">' + esc(c.h) + '</div>' +
       '<div class="v">' + hrNum(c.v) + '</div></div>';
   }).join('') + '</div>';
@@ -6531,6 +6532,7 @@ function hr3Paint() {
 
   function sumCell(s, k) {
     var v = s[k];
+    if (k === 'company') return esc(v);       // 第一列是名字，不能走数字格式化
     if (k === 'leaveRate') return hrPct(v);
     if (MONEY[k]) return hr3Money(v);
     return hrNum(v);
@@ -6541,8 +6543,11 @@ function hr3Paint() {
     sum.map(function (s) {
       return '<tr>' + COLS.map(function (c, i) {
         var risky = RISKY[c[1]] && s[c[1]] > 0;
-        return '<td' + (i ? '' : ' style="font-weight:600"') +
-          (risky ? ' style="color:#dc2626;font-weight:600"' : '') + '>' + sumCell(s, c[1]) + '</td>';
+        var st = [];
+        if (!i) st.push('color:inherit', 'font-weight:600');
+        if (risky) st.push('color:#dc2626', 'font-weight:600');
+        return '<td' + (st.length ? ' style="' + st.join(';') + '"' : '') + '>' +
+          sumCell(s, c[1]) + '</td>';
       }).join('') + '</tr>';
     }).join('') +
     (sum.length ? '<tr class="hr-total"><td>合计</td>' + COLS.slice(1).map(function (c) {
@@ -6566,7 +6571,8 @@ function hr3Paint() {
     show.map(function (r) {
       var rk = HR3_RISK[r.risk];
       return '<tr' + (r.on_job === '否' ? ' class="hr-off"' : '') + '>' +
-        '<td>' + esc(r.company) + '</td><td>' + esc(r.team_name || '—') + '</td>' +
+        '<td style="color:inherit">' + esc(r.company) + '</td>' +
+        '<td>' + esc(r.team_name || '—') + '</td>' +
         '<td>' + riderCell(r) + '</td>' +
         '<td>' + (r.on_job === '—' ? '<span class="hr-dim">—</span>' : esc(r.on_job)) + '</td>' +
         '<td>' + (r.reached ? '<span style="color:#16a34a">已达标</span>' : hrNum(r.remain)) + '</td>' +
