@@ -4008,7 +4008,8 @@ function dutyLeadersHtml(cfg) {
         'oninput="dutyLdSet(\'' + s.id + '\',' + i + ',\'name\',this.value)">' +
         '<input value="' + esc(x.phone) + '" placeholder="11 位手机号" inputmode="numeric" style="flex:1;min-width:0" ' +
         'oninput="dutyLdSet(\'' + s.id + '\',' + i + ',\'phone\',this.value)">' +
-        '<button class="ap-btn ghost" style="flex:0 0 30px;padding:2px 0;font-size:12px" ' +
+        '<button class="ap-btn ghost" ' +
+        'style="flex:0 0 34px;width:34px;min-width:34px;max-width:34px;padding:6px 0;font-size:15px;line-height:1" ' +
         'onclick="dutyLdDel(\'' + s.id + '\',' + i + ')">×</button></div>';
     }).join('');
     var cnt = rows.length ? '<em style="color:#0f766e;font-size:11.5px">' + rows.length + ' 人</em>'
