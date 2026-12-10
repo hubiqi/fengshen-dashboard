@@ -608,6 +608,10 @@ function loadKpi(from, to) {
       (j.items || []).forEach(function (x) {
         KPI[x.level + '|' + x.key] = x;
       });
+      /* ★ 2026-12-10（用户「这几个数据为什么不是最新的」）：
+         KPI 是月累计、涨得慢，页面必须写清「这批数什么时候拉的」，
+         否则无法区分「没更新」和「更新了但数就是这个」。 */
+      KPI.at = j.pulledAt || '';
       renderCards(LAST_TOTAL || {});
     }).catch(function () {});
 }
@@ -761,6 +765,16 @@ function renderCards(t) {
     //   否则会以为平台真有站点级 KPI 结算。
     var kpiScope = S.level === 'agency' ? '整商'
       : (kk.viaDistrict ? ('所属商圈片：' + kk.viaDistrict) : '商圈片');
+    /* 拉取时间：updated_at 是服务器 UTC 的 ISO 串，转成 HH:MM（+8）给人看 */
+    var _pulled = '';
+    if (KPI.at) {
+      try {
+        var _pd = new Date(String(KPI.at).replace(' ', 'T') + 'Z');
+        _pulled = ' · ' + ('0' + _pd.getHours()).slice(-2) + ':' +
+          ('0' + _pd.getMinutes()).slice(-2) + ' 拉取';
+      } catch (e) { _pulled = ''; }
+    }
+    kpiScope += _pulled;
     kpiCells =
       cell('KPI奖励(元)', kk.reward, kk.reward, null, 'money',
            '考核方案结算 · ' + kpiScope) +
