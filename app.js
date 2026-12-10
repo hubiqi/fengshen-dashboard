@@ -3811,8 +3811,9 @@ function loadDuty() {
 }
 
 function dutyDur(sec) {
+  // ★ 格式统一成「1h05」/「25分」，不要一会儿 1h5m 一会儿 1h
   var n = Math.abs(Number(sec) || 0), m = Math.floor(n / 60);
-  var t = m >= 60 ? (Math.floor(m / 60) + 'h' + (m % 60 ? (m % 60) + 'm' : '')) : (m + '分');
+  var t = m >= 60 ? (Math.floor(m / 60) + 'h' + ('0' + (m % 60)).slice(-2)) : (m + '分');
   return (Number(sec) < 0 ? '-' : '') + t;
 }
 
@@ -3872,13 +3873,12 @@ function paintDuty(box) {
   var cfg = j.cfg || {};
   var h = '<div class="ap-btnrow" style="margin-bottom:10px">' +
     '<button class="ap-btn' + (DUTY.tab === 'current' ? ' on' : ' ghost') +
-    '" style="font-size:12px;padding:6px 10px" onclick="dutyTab(\'current\')">当前时段 ' +
-    esc((j.current || {}).periodName || '') + ' ' +
+    '" style="font-size:12px;padding:6px 8px;white-space:nowrap" onclick="dutyTab(\'current\')">本时段 ' +
     ((((j.current || {}).dur || []).length + ((j.current || {}).order || []).length)) + '</button>' +
     '<button class="ap-btn' + (DUTY.tab === 'allday' ? ' on' : ' ghost') +
-    '" style="font-size:12px;padding:6px 10px" onclick="dutyTab(\'allday\')">全天 ' +
+    '" style="font-size:12px;padding:6px 8px;white-space:nowrap" onclick="dutyTab(\'allday\')">全天 ' +
     ((((j.allday || {}).dur || []).length + ((j.allday || {}).order || []).length)) + '</button>' +
-    '<button class="ap-btn ghost" style="font-size:12px;padding:6px 10px" onclick="openDutyCfg()">设置</button>' +
+    '<button class="ap-btn ghost" style="font-size:12px;padding:6px 8px;white-space:nowrap" onclick="openDutyCfg()">设置</button>' +
     '</div>';
 
   if (d.ok === false) {
