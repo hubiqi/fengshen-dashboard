@@ -33,7 +33,13 @@ if (/github\.io$/i.test(location.hostname)) {
     try {
       localStorage.setItem(LS_API, DIRECT_HTTPS);
       localStorage.removeItem(LS_TOKEN);
-      localStorage.removeItem(LS_KEY);
+      /* ★★ 2026-12-11 事故：这里原来还有 removeItem(LS_KEY)，是错的。
+         LS_KEY 是【后端访问密钥】（CF KV 的 cfg:backend_key 与源站
+         backend/api_key.txt 是同一把），CF 版和直连版通用。
+         把它删掉 → token 还在所以不会回登录页，但每个 /api 请求都
+         403 {"error":"forbidden"} → 所有卡片静默空白，
+         用户看到的就是「数字全空 / 数据刷不出来」。
+         只清会话 token（CF 的会话直连不认），密钥留着。 */
     } catch (e) {}
     API = DIRECT_HTTPS;
   }
@@ -146,10 +152,53 @@ function api(path, opt) {
         }
         throw new Error((j && j.error) || '未登录');
       }
+      if (r.status === 403 && /forbidden/i.test(String((j && j.error) || ''))) {
+        /* ★ 2026-12-11：403 forbidden = 请求没带 X-Api-Key 或密钥不对。
+           以前直接 throw，各加载函数 catch 后静默 → 整页数字空白，
+           用户完全看不出发生了什么（本次事故就是这个）。 */
+        /* 密钥丢了（比如 GH 版迁移误删）时无法自愈 —— 登录接口才会下发
+           apiKey，所以直接清本地态回登录页，别让用户对着空白猜。 */
+        toast('接口密钥失效，请重新登录', 4200);
+        logoutLocal();
+        forceLogin();
+        throw new Error('接口密钥失效（403 forbidden），已返回登录页，请重新登录');
+      }
       if (!r.ok) throw new Error(j.error || j.detail || ('HTTP ' + r.status));
       return j;
     });
   });
+}
+
+/* ── 轻提示 ─────────────────────────────────────────────────────────
+   ★★ 2026-12-11：全文件有 24 处调 toast()，但【从来没有定义过】。
+   check_js.py 把它当「外部已知符号」白名单放过了，所以一直没被发现。
+   实际后果：凡是走 toast 的分支都抛 ReferenceError ——
+   例如 openAtt() 里 `if (!ATT.data) { loadAtt(1); toast(...); return; }`
+   第一次点出勤就是「点了没反应」。这里补一个真正可用的实现。 */
+function toast(msg, ms) {
+  try {
+    var box = document.getElementById('fsToastBox');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'fsToastBox';
+      box.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);' +
+        'z-index:99999;display:flex;flex-direction:column;gap:8px;align-items:center;' +
+        'pointer-events:none;max-width:92vw';
+      document.body.appendChild(box);
+    }
+    var el = document.createElement('div');
+    el.style.cssText = 'background:rgba(17,24,39,.92);color:#fff;font-size:13px;' +
+      'line-height:1.45;padding:9px 16px;border-radius:10px;max-width:92vw;' +
+      'box-shadow:0 6px 20px rgba(0,0,0,.18);opacity:0;transition:opacity .18s';
+    el.textContent = String(msg == null ? '' : msg);
+    box.appendChild(el);
+    /* 下一帧再置 1，让 transition 生效 */
+    setTimeout(function () { el.style.opacity = '1'; }, 16);
+    setTimeout(function () {
+      el.style.opacity = '0';
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 200);
+    }, ms || 2200);
+  } catch (e) {}
 }
 
 /* ── 登录 ─────────────────────────────────────────────────────────── */
