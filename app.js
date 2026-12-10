@@ -3789,6 +3789,204 @@ function paintAtt(box) {
   box.scrollTop = sc;
 }
 
+/* ═══════════ 值班预警（2026-12-10，从 APK 搬来）═══════════
+   APK 里的"预警"是两套规则：
+     ① 时长预警 —— 人还在线，但按现在的有效时长这班干不满（冗余 < 阈值）
+     ② 单量预警 —— 快下班了，剩余时间 <= 提前量，单量还差一大截
+   两个口径分开算：本时段看班次目标，全天看当天总数。
+   服务端 7 秒左右出结果（要拉两份出勤数据），前端打开时异步取。 */
+var DUTY = { data: null, loading: false, timer: null, tab: 'current' };
+
+function loadDuty() {
+  if (DUTY.loading) return;
+  DUTY.loading = true;
+  api('/api/duty?acct=' + q(ACCT)).then(function (j) {
+    DUTY.loading = false;
+    if (!j || !j.ok) return;
+    DUTY.data = j;
+    renderDutyCard();
+    var b = $('dutyBody');
+    if (b) paintDuty(b);
+  }).catch(function () { DUTY.loading = false; });
+}
+
+function dutyDur(sec) {
+  var n = Math.abs(Number(sec) || 0), m = Math.floor(n / 60);
+  var t = m >= 60 ? (Math.floor(m / 60) + 'h' + (m % 60 ? (m % 60) + 'm' : '')) : (m + '分');
+  return (Number(sec) < 0 ? '-' : '') + t;
+}
+
+function renderDutyCard() {
+  var box = $('dutySec');
+  if (!box) return;
+  var j = DUTY.data;
+  if (!j) {
+    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>值班预警</h3>' +
+      '<span class="hint">扫描中…</span></div></section>';
+    return;
+  }
+  var cur = j.current || {}, all = j.allday || {};
+  var cn = (cur.dur || []).length + (cur.order || []).length;
+  var an = (all.dur || []).length + (all.order || []).length;
+  var pname = (j.period || {}).name || '';
+  var row = function (label, d, n) {
+    return '<div class="hm-row' + (n > 0 ? ' warn' : '') + '">' +
+      '<span class="lbl">' + label + '</span><span class="val">' +
+      '<b style="color:' + (n > 0 ? '#c2410c' : '#0f766e') + '">' + n + '</b> 人' +
+      '<em>' + (d.ok === false ? '取数失败' :
+        ('时长 ' + (d.dur || []).length + ' · 单量 ' + (d.order || []).length)) + '</em></span></div>';
+  };
+  box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>值班预警' +
+    '<span class="hint">' + esc(pname) + ' · ' +
+    esc(new Date((j.at || 0) * 1000).toTimeString().slice(0, 5)) + '</span></h3>' +
+    '<span class="go" onclick="openDuty()">明细 ›</span></div><div class="hm-rows">' +
+    row('当前时段', cur, cn) + row('全天', all, an) +
+    '</div></section>';
+}
+
+function openDuty() {
+  applyModal({
+    head: '<b>值班预警</b><em id="dutySub"></em>',
+    body: '<div id="dutyBody"></div>'
+  });
+  paintDuty($('dutyBody'));
+  if (!DUTY.timer) {
+    DUTY.timer = setInterval(function () {
+      if (!$('dutyBody')) { clearInterval(DUTY.timer); DUTY.timer = null; return; }
+      loadDuty();
+    }, 60000);
+  }
+}
+
+function dutyTab(t) {
+  DUTY.tab = t;
+  var b = $('dutyBody');
+  if (b) paintDuty(b);
+}
+
+function paintDuty(box) {
+  var j = DUTY.data;
+  if (!j || !box) return;
+  var sc = box.scrollTop;
+  var d = j[DUTY.tab] || {};
+  var cfg = j.cfg || {};
+  var h = '<div class="ap-btnrow" style="margin-bottom:10px">' +
+    '<button class="ap-btn' + (DUTY.tab === 'current' ? ' on' : ' ghost') +
+    '" style="font-size:12px;padding:6px 10px" onclick="dutyTab(\'current\')">当前时段 ' +
+    esc((j.current || {}).periodName || '') + ' ' +
+    ((((j.current || {}).dur || []).length + ((j.current || {}).order || []).length)) + '</button>' +
+    '<button class="ap-btn' + (DUTY.tab === 'allday' ? ' on' : ' ghost') +
+    '" style="font-size:12px;padding:6px 10px" onclick="dutyTab(\'allday\')">全天 ' +
+    ((((j.allday || {}).dur || []).length + ((j.allday || {}).order || []).length)) + '</button>' +
+    '<button class="ap-btn ghost" style="font-size:12px;padding:6px 10px" onclick="openDutyCfg()">设置</button>' +
+    '</div>';
+
+  if (d.ok === false) {
+    h += '<div class="ap-err">取数失败：' + esc(d.error || '') + '</div>';
+  } else {
+    h += '<div class="ap-err" style="background:#f8fafc;color:#334155">目标 <b>' +
+      dutyDur(d.targetSec) + '</b> / <b>' + (d.orderTarget || 0) + '</b> 单 · 剩余 <b>' +
+      dutyDur(d.remainSec) + '</b> · 排班 <b>' + (d.scheduled || 0) + '</b> 在线 <b>' +
+      (d.online || 0) + '</b><br>阈值 ' + dutyDur(d.thresholdSec) +
+      ' · 提前量 ' + dutyDur(d.leadSec) + '</div>';
+
+    var dur = d.dur || [], ord = d.order || [];
+    h += '<div class="ap-sec">时长不走<em style="font-weight:400;color:#94a3b8">（按现在速度这班干不满）</em></div>';
+    h += dur.map(function (x) {
+      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
+        '<em>' + esc(String(x.site || '').replace(/-UB$/, '')) + '</em>' +
+        '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
+        '<div class="ap-i2"><b class="ap-facts">有效 ' + dutyDur(x.valid) + ' / 目标 ' +
+        dutyDur(x.target) + ' · 冗余 <b style="color:#c2410c">' + dutyDur(x.redundant) +
+        '</b></b> ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
+    }).join('') || '<div class="ap-empty">没有时长预警</div>';
+
+    h += '<div class="ap-sec">单量不够<em style="font-weight:400;color:#94a3b8">（剩余时间内补不齐）</em></div>';
+    h += ord.map(function (x) {
+      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
+        '<em>' + esc(String(x.site || '').replace(/-UB$/, '')) + '</em>' +
+        '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
+        '<div class="ap-i2"><b class="ap-facts">完单 ' + x.orders + ' / ' + x.orderTarget +
+        ' · 差 <b style="color:#c2410c">' + x.gap + '</b> 单</b> ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
+    }).join('') || '<div class="ap-empty">没有单量预警</div>';
+  }
+
+  var ding = cfg.ding || {};
+  var auto = cfg.auto || {};
+  h += '<div class="ap-actions"><button class="ap-btn" onclick="dutyPush()">推送到钉钉</button>' +
+    '<button class="ap-btn ghost" onclick="loadDuty();toast(\'重新扫描中…\')">重新扫描</button></div>';
+  h += '<div class="ap-empty" style="text-align:left;line-height:1.7">' +
+    (ding.webhook ? '钉钉已配置' : '⚠ 钉钉未配置，点「设置」填 webhook') +
+    ' · 自动推送' + (auto.enabled ? '开着（每 ' + (auto.everyMin || 10) + ' 分钟）' : '关着') + '</div>';
+
+  box.innerHTML = h;
+  box.scrollTop = sc;
+  var sub = $('dutySub');
+  if (sub) sub.textContent = (j.period || {}).name + ' · ' +
+    new Date((j.at || 0) * 1000).toTimeString().slice(0, 5);
+}
+
+function dutyPush() {
+  toast('推送中…');
+  api('/api/duty/push', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ _acct: ACCT, scope: DUTY.tab }) }).then(function (r) {
+    if (r && r.ok) toast('已推送 ' + (r.sent || 0) + ' 条');
+    else toast('推送失败：' + ((r && r.error) || '未知') + ((r && r.skipped) ? '（' + r.skipped + ' 条无内容）' : ''));
+  }).catch(function (e) { toast('推送失败：' + String(e).slice(0, 60)); });
+}
+
+var DUTY_CFG_HTML = null;
+function openDutyCfg() {
+  var j = DUTY.data || {}, cfg = j.cfg || {};
+  var th = cfg.threshold || {}, ld = cfg.lead || {}, ding = cfg.ding || {}, auto = cfg.auto || {};
+  applyModal({
+    head: '<b>值班预警设置</b><em>改完点保存</em>',
+    body: '<div class="ap-sec">时长预警阈值（冗余低于就提示）</div>' +
+      '<div class="ap-pr"><span>当前时段</span><input id="duThC" type="number" value="' +
+      (th.current || 15) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-pr"><span>全天</span><input id="duThA" type="number" value="' +
+      (th.allday || 60) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-sec">单量预警提前量（快下班前多久开始盯）</div>' +
+      '<div class="ap-pr"><span>当前时段</span><input id="duLdC" type="number" value="' +
+      (ld.current || 30) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-pr"><span>全天</span><input id="duLdA" type="number" value="' +
+      (ld.allday || 180) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-pr"><span>容忍线</span><input id="duTol" type="number" value="' +
+      (cfg.tolerance || 5) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟（差太多就不提醒）</em></div>' +
+      '<div class="ap-sec">钉钉群机器人</div>' +
+      '<div class="ap-pr"><span>webhook</span><input id="duWeb" type="text" value="' +
+      esc(ding.webhook || '') + '" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..."></div>' +
+      '<div class="ap-pr"><span>加签 secret</span><input id="duSec" type="text" value="' +
+      esc(ding.secret || '') + '" placeholder="SEC...（没有就留空）"></div>' +
+      '<div class="ap-sec">自动推送</div>' +
+      '<div class="ap-pr"><span>启用</span><select id="duAuto">' +
+      '<option value=""' + (auto.enabled ? '' : ' selected') + '>关闭</option>' +
+      '<option value="1"' + (auto.enabled ? ' selected' : '') + '>开启</option></select></div>' +
+      '<div class="ap-pr"><span>间隔</span><input id="duEvery" type="number" value="' +
+      (auto.everyMin || 10) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-actions"><button class="ap-btn" onclick="dutySaveCfg()">保存</button>' +
+      '<button class="ap-btn ghost" onclick="openDuty()">取消</button></div>'
+  });
+}
+
+function dutySaveCfg() {
+  var g = function (id) { var e = $(id); return e ? e.value : ''; };
+  var cfg = {
+    threshold: { current: Number(g('duThC')) || 15, allday: Number(g('duThA')) || 60 },
+    lead: { current: Number(g('duLdC')) || 30, allday: Number(g('duLdA')) || 180 },
+    tolerance: Number(g('duTol')) || 5,
+    ding: { webhook: g('duWeb').trim(), secret: g('duSec').trim() },
+    auto: { enabled: !!g('duAuto'), everyMin: Number(g('duEvery')) || 10 }
+  };
+  api('/api/duty/config', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ _acct: ACCT, cfg: cfg }) }).then(function (r) {
+    if (r && r.ok) { toast('已保存'); openDuty(); loadDuty(); }
+    else toast('保存失败：' + ((r && r.error) || '未知'));
+  }).catch(function (e) { toast('保存失败：' + String(e).slice(0, 60)); });
+}
+
 function renderApplyCard() {
   var box = $('applySec');
   if (!box) return;
@@ -4181,6 +4379,7 @@ function renderHome(j) {
   /* ⓪ 实时超时预警（最紧急，放最前；由 renderAlerts 填充） */
   h += '<div id="hmAlerts"></div>';
   h += '<div id="attSec"></div>';
+  h += '<div id="dutySec"></div>';
   h += '<div id="applySec"></div>';
 
   /* ① 今日 + 昨日 合并成一张卡
@@ -4222,6 +4421,7 @@ function renderHome(j) {
   renderOpsSummary(j);
   if (HOME.alerts) { renderAlerts(HOME.alerts); updateAlertBadge(HOME.alerts); }
   loadAtt();
+  loadDuty();
   loadApply();
   alertPollStart();
   box.querySelectorAll('[data-go]').forEach(function (el) {
