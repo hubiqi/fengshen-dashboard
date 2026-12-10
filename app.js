@@ -3747,7 +3747,7 @@ function paintAtt(box) {
   h += (j.sites || []).filter(function (x) { return x.scheduled > 0 || x.online > 0; })
     .map(function (x) {
       var cls = x.notOnline >= 5 ? 'ap-no' : (x.notOnline > 0 ? 'ap-skip' : 'ap-ok');
-      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
+      return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
         '<span class="' + cls + '">未在线 ' + x.notOnline + '</span></div>' +
         '<div class="ap-i2"><b class="ap-facts">应排 ' + x.scheduled + ' · 出勤 ' + x.attend +
         (x.rate == null ? '' : '（' + x.rate + '%）') + ' · 在线 ' + x.online +
@@ -3775,7 +3775,7 @@ function paintAtt(box) {
     if (x.exception) tags.push('异常');
     if (x.outCircle && st) tags.push('圈外');
     if (st && x.orders === 0) tags.push('零单');
-    return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
+    return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
       '<em>' + esc(x.site.replace(/-UB$/, '')) + '</em>' +
       '<span class="' + cls + '">' + esc(x.statusText) + '</span></div>' +
       '<div class="ap-i2"><b class="ap-facts">在线 ' + attDur(x.onlineSec) +
@@ -3949,6 +3949,19 @@ function dutyTab(t) {
   if (b) paintDuty(b);
 }
 
+/* ★ 2026-12-10（用户「点明细能直接打电话」）：有手机号就做成 tel: 链接。
+   手机号来自后端 rider_mobile 表（每天从员工管理同步一次）。 */
+function dutyName(x) {
+  var nm = esc(x.name || '');
+  var mob = String(x.mobile || '').trim();
+  if (mob.length === 11 && /^1\d{10}$/.test(mob)) {
+    return '<a href="tel:' + mob + '" style="color:#0f766e;text-decoration:none">' + nm +
+      '<span style="font-size:11px;color:#94a3b8;font-weight:400"> ' + mob.slice(0, 3) +
+      '****' + mob.slice(7) + '</span></a>';
+  }
+  return nm;
+}
+
 function paintDuty(box) {
   var j = DUTY.data;
   if (!j || !box) return;
@@ -3987,7 +4000,7 @@ function paintDuty(box) {
 
     h += '<div class="ap-sec">时长不够<em style="font-weight:400;color:#94a3b8">（离线或时长停滞，按现状干不满）</em></div>';
     h += dur.map(function (x) {
-      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
+      return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
         '<em>' + esc(String(x.site || '').replace(/-UB$/, '')) + '</em>' +
         '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
         '<div class="ap-i2"><b class="ap-facts">有效 ' + dutyDur(x.valid) + ' / 目标 ' +
@@ -3998,7 +4011,7 @@ function paintDuty(box) {
 
     h += '<div class="ap-sec">单量不够<em style="font-weight:400;color:#94a3b8">（完单+在途也不够，剩余时间内补不齐）</em></div>';
     h += ord.map(function (x) {
-      return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
+      return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
         '<em>' + esc(String(x.site || '').replace(/-UB$/, '')) + '</em>' +
         '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
         '<div class="ap-i2"><b class="ap-facts">' +
