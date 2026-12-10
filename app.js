@@ -3962,6 +3962,7 @@ var DUTY_CFG_HTML = null;
 function openDutyCfg() {
   var j = DUTY.data || {}, cfg = j.cfg || {};
   var th = cfg.threshold || {}, ld = cfg.lead || {}, ding = cfg.ding || {}, auto = cfg.auto || {};
+  var push = cfg.push || {};
   applyModal({
     head: '<b>值班预警设置</b><em>改完点保存</em>',
     body: '<div class="ap-sec">时长预警阈值（冗余低于就提示）</div>' +
@@ -3976,10 +3977,21 @@ function openDutyCfg() {
       (ld.allday || 180) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
       '<div class="ap-pr"><span>容忍线</span><input id="duTol" type="number" value="' +
       (cfg.tolerance || 5) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟（差太多就不提醒）</em></div>' +
-      '<div class="ap-sec">刷新间隔（弹窗开着时多久拉一次数据）</div>' +
-      '<div class="ap-pr"><span>间隔</span><input id="duRefresh" type="number" min="10" max="180" value="' +
+      '<div class="ap-sec">数据获取（后台多久拉一次骑手时段数据）</div>' +
+      '<div class="ap-pr"><span>采样间隔</span><input id="duSample" type="number" min="10" max="180" value="' +
+      (cfg.sampleSec || 30) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">秒（10~180）</em></div>' +
+      '<div class="ap-pr"><span>弹窗刷新</span><input id="duRefresh" type="number" min="10" max="180" value="' +
       (cfg.refreshSec || 30) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">秒（10~180）</em></div>' +
-      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span><span>时长预警要比对前后两次的有效时长：<br>间隔 ≤3 分钟才判断，超了就重建基准</span></div>' +
+      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span><span>时长预警要比对前后两次有效时长：<br>间隔 ≤3 分钟才判断，超了就重建基准</span></div>' +
+      '<div class="ap-sec">推送间隔（四类独立，同时到期的合并成一条）</div>' +
+      '<div class="ap-pr"><span>时段有效时长</span><input id="duPushCD" type="number" value="' +
+      (push.curDur || 10) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-pr"><span>时段完单</span><input id="duPushCO" type="number" value="' +
+      (push.curOrder || 10) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-pr"><span>全天有效时长</span><input id="duPushDD" type="number" value="' +
+      (push.dayDur || 30) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-pr"><span>全天完单</span><input id="duPushDO" type="number" value="' +
+      (push.dayOrder || 30) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
       '<div class="ap-sec">钉钉群机器人</div>' +
       '<div class="ap-pr"><span>webhook</span><input id="duWeb" type="text" value="' +
       esc(ding.webhook || '') + '" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..."></div>' +
@@ -3989,8 +4001,7 @@ function openDutyCfg() {
       '<div class="ap-pr"><span>启用</span><select id="duAuto">' +
       '<option value=""' + (auto.enabled ? '' : ' selected') + '>关闭</option>' +
       '<option value="1"' + (auto.enabled ? ' selected' : '') + '>开启</option></select></div>' +
-      '<div class="ap-pr"><span>间隔</span><input id="duEvery" type="number" value="' +
-      (auto.everyMin || 10) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span><span>间隔由上面四类各自决定</span></div>' +
       '<div class="ap-actions"><button class="ap-btn" onclick="dutySaveCfg()">保存</button>' +
       '<button class="ap-btn ghost" onclick="openDuty()">取消</button></div>'
   });
@@ -4002,9 +4013,16 @@ function dutySaveCfg() {
     threshold: { current: Number(g('duThC')) || 20, allday: Number(g('duThA')) || 60 },
     lead: { current: Number(g('duLdC')) || 30, allday: Number(g('duLdA')) || 180 },
     tolerance: Number(g('duTol')) || 5,
+    sampleSec: Math.min(180, Math.max(10, Number(g('duSample')) || 30)),
     refreshSec: Math.min(180, Math.max(10, Number(g('duRefresh')) || 30)),
+    push: {
+      curDur: Math.max(1, Number(g('duPushCD')) || 10),
+      curOrder: Math.max(1, Number(g('duPushCO')) || 10),
+      dayDur: Math.max(1, Number(g('duPushDD')) || 30),
+      dayOrder: Math.max(1, Number(g('duPushDO')) || 30)
+    },
     ding: { webhook: g('duWeb').trim(), secret: g('duSec').trim() },
-    auto: { enabled: !!g('duAuto'), everyMin: Number(g('duEvery')) || 10 }
+    auto: { enabled: !!g('duAuto') }
   };
   api('/api/duty/config', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
