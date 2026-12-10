@@ -3964,6 +3964,87 @@ function dutyPush() {
 }
 
 var DUTY_CFG_HTML = null;
+
+/* ★ 2026-12-10：站点负责人编辑区。
+   数据流：DUTY.data.current.sites = [[teamId, 站点名], ...]（后端 scan 给的全站清单）
+        DUTY.data.cfg.leaders = { teamId: [{name, phone}] }
+   改动先放 DUTY._lds 草稿里，点保存才提交，避免边改边丢失。 */
+function dutyLds() {
+  if (!DUTY._lds) {
+    var src = (DUTY.data && DUTY.data.cfg && DUTY.data.cfg.leaders) || {};
+    DUTY._lds = JSON.parse(JSON.stringify(src));
+  }
+  return DUTY._lds;
+}
+
+function dutySites() {
+  var j = DUTY.data || {};
+  var sc = j.current || j.allday || {};
+  var out = (sc.sites || []).map(function (x) { return { id: String(x[0]), name: x[1] }; });
+  // 兜底：快照没带到就从命中人员里凑（至少不空白）
+  if (!out.length) {
+    var seen = {};
+    ['current', 'allday'].forEach(function (k) {
+      var d = j[k] || {};
+      (d.dur || []).concat(d.order || []).forEach(function (x) {
+        var id = String(x.teamId || '');
+        if (id && !seen[id]) { seen[id] = 1; out.push({ id: id, name: x.site || id }); }
+      });
+    });
+  }
+  return out;
+}
+
+function dutyLeadersHtml(cfg) {
+  var lds = dutyLds(), sites = dutySites();
+  if (!sites.length) {
+    return '<div class="ap-empty">还没有站点信息，先打开一次预警再回来设置</div>';
+  }
+  return sites.map(function (s) {
+    var rows = lds[s.id] || [];
+    var body = rows.map(function (x, i) {
+      return '<div class="ap-i2" style="display:flex;gap:6px;align-items:center;margin-top:4px">' +
+        '<input value="' + esc(x.name) + '" placeholder="姓名" style="flex:0 0 74px;min-width:0" ' +
+        'oninput="dutyLdSet(\'' + s.id + '\',' + i + ',\'name\',this.value)">' +
+        '<input value="' + esc(x.phone) + '" placeholder="11 位手机号" inputmode="numeric" style="flex:1;min-width:0" ' +
+        'oninput="dutyLdSet(\'' + s.id + '\',' + i + ',\'phone\',this.value)">' +
+        '<button class="ap-btn ghost" style="flex:0 0 30px;padding:2px 0;font-size:12px" ' +
+        'onclick="dutyLdDel(\'' + s.id + '\',' + i + ')">×</button></div>';
+    }).join('');
+    var cnt = rows.length ? '<em style="color:#0f766e;font-size:11.5px">' + rows.length + ' 人</em>'
+                          : '<em style="color:#94a3b8;font-size:11.5px">未配</em>';
+    return '<div style="padding:8px 0;border-bottom:1px solid #eef2f7">' +
+      '<div class="ap-i1" style="display:flex;justify-content:space-between;align-items:center">' +
+      '<b style="font-size:13px">' + esc(String(s.name).replace(/-UB$/, '')) + '</b>' + cnt + '</div>' +
+      body +
+      '<button class="ap-btn ghost" style="margin-top:6px;padding:3px 10px;font-size:12px" ' +
+      'onclick="dutyLdAdd(\'' + s.id + '\')">+ 添加负责人</button></div>';
+  }).join('');
+}
+
+function dutyLdAdd(sid) {
+  var lds = dutyLds();
+  lds[sid] = lds[sid] || [];
+  lds[sid].push({ name: '', phone: '' });
+  dutyPaintLds();
+}
+
+function dutyLdDel(sid, i) {
+  var lds = dutyLds();
+  if (lds[sid]) { lds[sid].splice(i, 1); if (!lds[sid].length) delete lds[sid]; }
+  dutyPaintLds();
+}
+
+function dutyLdSet(sid, i, key, v) {
+  var lds = dutyLds();
+  if (lds[sid] && lds[sid][i]) lds[sid][i][key] = v;
+}
+
+function dutyPaintLds() {
+  var host = $('duLeaders');
+  if (host) host.innerHTML = dutyLeadersHtml(DUTY.data && DUTY.data.cfg);
+}
+
 function openDutyCfg() {
   var j = DUTY.data || {}, cfg = j.cfg || {};
   var th = cfg.threshold || {}, ld = cfg.lead || {}, ding = cfg.ding || {}, auto = cfg.auto || {};
@@ -3997,6 +4078,16 @@ function openDutyCfg() {
       (push.dayDur || 30) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
       '<div class="ap-pr"><span>全天完单</span><input id="duPushDO" type="number" value="' +
       (push.dayOrder || 30) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      /* ★ 2026-12-10（用户「设置里要加站点负责人，用于自动 @ 对应负责人」）：
+         参考 APK 的站点负责人设置 —— 每个站点可配多个负责人（姓名 + 11 位手机号），
+         推送时按命中骑手所属站点自动 @ 到人。 */
+      '<div class="ap-sec">站点负责人（预警时自动 @ 命中骑手所在站点的负责人）</div>' +
+      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span>' +
+      '<span>钉钉 @ 人需要两件事：请求带 atMobiles + 正文出现 @号码，这里两样都做了</span></div>' +
+      '<div class="ap-pr"><span>开启 @</span><select id="duAtEn">' +
+      '<option value=""' + (cfg.atEnabled === false ? ' selected' : '') + '>关闭</option>' +
+      '<option value="1"' + (cfg.atEnabled === false ? '' : ' selected') + '>开启</option></select></div>' +
+      '<div id="duLeaders">' + dutyLeadersHtml(cfg) + '</div>' +
       '<div class="ap-sec">钉钉群机器人</div>' +
       '<div class="ap-pr"><span>webhook</span><input id="duWeb" type="text" value="' +
       esc(ding.webhook || '') + '" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..."></div>' +
@@ -4014,12 +4105,27 @@ function openDutyCfg() {
 
 function dutySaveCfg() {
   var g = function (id) { var e = $(id); return e ? e.value : ''; };
+  // ★ 2026-12-10：负责人手机号先自查一遍，别等后端清洗完悄悄丢掉
+  var bad = [];
+  var lds = dutyLds();
+  Object.keys(lds).forEach(function (sid) {
+    (lds[sid] || []).forEach(function (x) {
+      var nm = String(x.name || '').trim();
+      var ph = String(x.phone || '').replace(/\D/g, '');
+      if (!nm && !ph) return;                      // 空行忽略
+      if (!nm) { bad.push('有负责人没填姓名'); return; }
+      if (!/^1\d{10}$/.test(ph)) bad.push(nm + ' 的手机号不是 11 位');
+    });
+  });
+  if (bad.length) { toast(bad[0]); return; }
   var cfg = {
     threshold: { current: Number(g('duThC')) || 20, allday: Number(g('duThA')) || 60 },
     lead: { current: Number(g('duLdC')) || 30, allday: Number(g('duLdA')) || 180 },
     tolerance: Number(g('duTol')) || 5,
     sampleSec: Math.min(180, Math.max(10, Number(g('duSample')) || 30)),
     refreshSec: Math.min(180, Math.max(10, Number(g('duRefresh')) || 30)),
+    leaders: dutyLds(),
+    atEnabled: g('duAtEn') === '1',
     push: {
       curDur: Math.max(1, Number(g('duPushCD')) || 10),
       curOrder: Math.max(1, Number(g('duPushCO')) || 10),
