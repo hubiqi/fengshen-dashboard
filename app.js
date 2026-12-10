@@ -2938,70 +2938,123 @@ function loadHome(force) {
    用户原话：「首页主看板，运营主功能」。
    这几块的共同点：都不是"今天"的事 —— 违规是近 3 天滚动、账单和名册是月度、
    数据同步是运维视角。放首页会把「今天几单」淹没，放运营页正合适。 */
+/* ── 业务摘要三小卡（首页）：质量 / 财务 / 人事 ───────────────────────
+   只保留「能一眼判断好坏」的两三个数；明细按钮跳到对应整屏视图。
+   数据全部来自 /api/home 同一次响应，不额外发请求。 */
+function renderBizCards(j) {
+  var box = $('bizSec');
+  if (!box) return;
+  if (!j) { box.innerHTML = ''; return; }
+  var card = function (title, rows, goTxt, goAct) {
+    return '<div class="biz-card"><div class="bh"><span>' + title + '</span>' +
+      (goTxt ? '<span class="go" onclick="' + goAct + '">' + goTxt + '</span>' : '') +
+      '</div>' + rows.map(function (r) {
+        return '<div class="brow"><span>' + r[0] + '</span><b class="' +
+          (r[2] || '') + '">' + r[1] + '</b></div>';
+      }).join('') + '</div>';
+  };
+  var h = '';
+
+  // 质量：违规单（近 3 天）+ 待申诉
+  var v3 = (j.vio && j.vio.d3) || null;
+  var qc = j.qc || null;
+  var qRows = [];
+  if (v3 && v3.n) {
+    qRows.push(['违规单·近3天', num(v3.n) + ' 单']);
+    qRows.push(['涉及金额', _money(v3.amount) + ' 元']);
+    qRows.push(['待申诉', num(v3.appealable) + ' 单', v3.appealable > 0 ? 'warn' : '']);
+  }
+  if (qc && qc.n) {
+    qRows.push(['抽检不合格', num(qc.bad) + ' / ' + num(qc.n), qc.bad > 0 ? 'warn' : '']);
+  }
+  if (qc && qc.waitPunish) {
+    qRows.push(['待处罚', num(qc.waitPunish) + ' 次' + (qc.amount ? ' · ' + _money(qc.amount) : ''), 'warn']);
+  }
+  h += card('质量', qRows.length ? qRows : [['状态', '暂无数据']], '违规明细 ›', 'openVio()');
+
+  // 财务
+  var f = j.fin;
+  h += card('财务',
+    f ? [['账单月份', esc(f.ym || '—')],
+         ['骑手', num(f.riders) + ' 人'],
+         ['完单', num(f.orders)],
+         ['账单总额', _money(f.amount) + ' 元']]
+      : [['状态', '暂无数据']],
+    '账单 ›', "bizGo('fin')");
+
+  // 人事
+  var hr = j.hr;
+  h += card('人事',
+    hr ? [['名册', num(hr.all) + ' 人'],
+          ['在职', num(hr.onJob) + ' 人', 'ok'],
+          ['30天离职', num(hr.left30) + ' 人' + (hr.selfQuit30 ? ' · 自离 ' + num(hr.selfQuit30) : ''),
+           hr.left30 > 20 ? 'warn' : '']]
+       : [['状态', '暂无数据']],
+    '名册 ›', "bizGo('hr')");
+
+  box.innerHTML = h;
+}
+
+function bizGo(k) {
+  var b = k === 'fin' ? $('btnFin') : $('btnHr');
+  if (b) b.click();
+}
+
+/* ── 系统状态一行：数据截止 / 缺口 / 存储 / 同步 ───────────────────── */
+function renderSysLine(j) {
+  var box = $('sysSec');
+  if (!box) return;
+  if (!j) { box.innerHTML = ''; return; }
+  var sy = j.sync || {};
+  var st = j.storage || {};
+  var hm = (j.modules && j.modules.mods) || {};
+  var bad = [], warn = [];
+  Object.keys(hm).forEach(function (k) {
+    var m = hm[k];
+    if (!m) return;
+    if (m.state === 'bad') bad.push(m.label || k);
+    else if (m.state === 'warn') warn.push(m.label || k);
+  });
+  var dot = bad.length ? '#dc2626' : (warn.length ? '#f59e0b' : '#16a34a');
+  var dotTxt = bad.length ? (bad.length + ' 项异常') :
+    (warn.length ? (warn.length + ' 项告警') : '全部正常');
+  var gap = sy.gaps ? (sy.gaps + ' 天没更新') : (sy.todayEmpty ? '今天还没单' : '无缺口');
+  var h = '<div class="sys-line">' +
+    '<span><i style="background:' + dot + '"></i>服务 <b>' + esc(dotTxt) + '</b>' +
+      (bad.length ? '（' + esc(bad.slice(0, 2).join('、')) + '）' : '') + '</span>' +
+    '<span>数据截至 <b>' + esc(sy.through || sy.latest || '—') + '</b></span>' +
+    '<span>缺口 <b style="color:' + (sy.gaps || sy.todayEmpty ? '#c2410c' : 'inherit') + '">' +
+      esc(gap) + '</b></span>' +
+    '<span>库内运单 <b>' + fmtNumShort(sy.rows || 0) + '</b></span>' +
+    (st.mb ? '<span>占用 <b>' + st.mb + ' MB</b> · ' + num(st.days) + ' 天</span>' : '') +
+    '<span style="margin-left:auto;cursor:pointer;color:var(--blue)" ' +
+      'onclick="hmAll()">体检 ›</span>' +
+    '</div>';
+  box.innerHTML = h;
+}
+
 function renderOpsSummary(j) {
   var box = $('opsSummary');
   if (!box) return;
   j = j || HOME.data;
   if (!j) { box.innerHTML = ''; return; }
-  var h = '';
 
-  /* ① 质量（违规单 + 抽检） */
-  var _v3 = (j.vio && j.vio.d3) || null;
-  var _qc = j.qc || null;
-  if ((_v3 && _v3.n) || (_qc && _qc.n)) {
-    var sRate = (_v3 && (_v3.success + _v3.failed) > 0)
-      ? (_v3.success * 100 / (_v3.success + _v3.failed)).toFixed(0) + '%' : '—';
-    h += '<section class="panel"><div class="todo-head"><h2>质量 ' +
-      '<span class="hint">近 3 天</span></h2>' +
-      '<div class="todo-btns"><button class="mini" onclick="openVio()">违规明细 ›</button></div></div>' +
-      '<div class="hm-rows">';
-    if (_v3 && _v3.n) {
-      h += '<div class="hm-row"><span class="lbl">违规单</span><span class="val">' +
-        _v3.n + ' 单<em>涉及 ' + _money(_v3.amount) + ' 元</em></span></div>' +
-        '<div class="hm-row' + (_v3.appealable ? ' warn' : '') +
-        '"><span class="lbl">待申诉</span><span class="val">' +
-        '<b style="color:#c2410c">' + _v3.appealable + '</b> 单<em>申诉中 ' +
-        _v3.appealing + ' · 成功率 ' + sRate + '</em></span></div>';
-      if (_v3.urgent) h += '<div class="hm-row"><span class="lbl">最近过期</span><span class="val">' +
-        esc(_v3.urgent.rider || '—') + '<em>' + esc(_v3.urgent.expire || '') + '后</em></span></div>';
-    }
-    if (_qc && _qc.n) {
-      h += '<div class="hm-row' + (_qc.waitPunish ? ' warn' : '') +
-        '"><span class="lbl">抽检</span><span class="val">' + _qc.n +
-        ' 次<em>不合格 ' + _qc.bad + ' · 待处罚 ' + _qc.waitPunish +
-        (_qc.amount ? ' · ' + _money(_qc.amount) + ' 元' : '') + '</em></span></div>';
-    }
-    h += '</div></section>';
-  }
+  /* ① 功能入口：所有「要去操作」的东西都收在这里。
+     ★ 2026-12-10（用户「功能模块放运营」）：首页只读，操作全在运营页。 */
+  var h = '<div class="ops-tools">' +
+    '<button onclick="schedOpen()">📅 排班</button>' +
+    "<button onclick=\"bizGo('fin')\">💰 财务账单</button>" +
+    "<button onclick=\"bizGo('hr')\">👥 骑手 / 三方人资</button>" +
+    '<button onclick="openVio()">⚠ 违规明细</button>' +
+    '<button onclick="hmAll()">🩺 模块体检</button>' +
+    "<button onclick=\"document.getElementById('btnPull').click()\">↻ 刷新今日数据</button>" +
+    '</div>';
 
-  /* ② 财务 */
-  if (j.fin) {
-    h += '<section class="panel"><div class="todo-head"><h2>财务 ' +
-      '<span class="hint">' + esc(j.fin.ym) + '</span></h2>' +
-      '<div class="todo-btns"><button class="mini" data-go="fin">账单 ›</button></div></div>' +
-      '<div class="hm-rows">' +
-      '<div class="hm-row"><span class="lbl">骑手数</span><span class="val">' + num(j.fin.riders) + ' 人</span></div>' +
-      '<div class="hm-row"><span class="lbl">账单总额</span><span class="val">' + _money(j.fin.amount) + ' 元</span></div>' +
-      '<div class="hm-row"><span class="lbl">完单数</span><span class="val">' + num(j.fin.orders) + '</span></div>' +
-      '</div></section>';
-  }
-
-  /* ③ 人事 */
-  if (j.hr) {
-    h += '<section class="panel"><div class="todo-head"><h2>人事</h2>' +
-      '<div class="todo-btns"><button class="mini" data-go="hr">名册 ›</button></div></div>' +
-      '<div class="hm-rows">' +
-      '<div class="hm-row"><span class="lbl">在职</span><span class="val">' + num(j.hr.onJob) +
-      ' 人<em>名册共 ' + num(j.hr.all) + '</em></span></div>' +
-      '<div class="hm-row"><span class="lbl">近 30 天离职</span><span class="val">' + num(j.hr.left30) +
-      '<em>其中自离 ' + num(j.hr.selfQuit30) + '</em></span></div>' +
-      '</div></section>';
-  }
-
-  /* ④ 数据同步 */
+  /* ② 数据同步 + 存储：运维视角，留在运营页 */
   if (j.sync) {
     var sy = j.sync, ok = (!sy.gaps && !sy.todayEmpty);
-    h += '<section class="panel"><div class="todo-head"><h2>数据同步</h2></div>' +
+    h += '<section class="panel"><div class="todo-head"><h2>数据同步 ' +
+      '<span class="hint">给自己看的：数据到哪天、有没有断档</span></h2></div>' +
       '<div class="hm-rows">' +
       (sy.through ? '<div class="hm-row"><span class="lbl">今日数据</span><span class="val">截至 ' +
         esc(sy.through) + '</span></div>' : '') +
@@ -3013,16 +3066,7 @@ function renderOpsSummary(j) {
         j.storage.mb + ' MB<em>' + num(j.storage.days) + ' 天 · ' + num(j.storage.waybill) + ' 单</em></span></div>' : '') +
       '</div></section>';
   }
-
   box.innerHTML = h;
-  box.querySelectorAll('[data-go]').forEach(function (el) {
-    el.onclick = function (ev) {
-      ev.stopPropagation();
-      var g = el.getAttribute('data-go');
-      if (g === 'fin') { var b1 = $('btnFin'); if (b1) b1.click(); return; }
-      if (g === 'hr') { var b2 = $('btnHr'); if (b2) b2.click(); return; }
-    };
-  });
 }
 
 /* 环比：两个数都有效才给箭头 */
@@ -3210,7 +3254,19 @@ function renderAlerts(a) {
   var shown = WARN_F ? all.filter(function (r) {
     return (r.kinds || []).indexOf(WARN_F) >= 0;
   }) : all.slice();
+  /* ★ 2026-12-10（用户「异常单明细的排序要时间最晚的显示最上面」）：
+     已完成的单（异常/反馈单，r.fb 非空）按完成时间【倒序】，最新的在最上面；
+     在途单的排序完全不变（先超时、再按剩余时间）。两组之间仍是「在途在前」。 */
+  function _tsOf(r) {
+    if (r.done) return r.done;
+    if (r.promise) return r.promise;
+    if (r.leftMin != null) return Date.now() + r.leftMin * 60000;
+    return 0;
+  }
   shown.sort(function (x, y) {
+    var xf = !!(x.fb && x.fb.length), yf = !!(y.fb && y.fb.length);
+    if (xf !== yf) return xf ? 1 : -1;
+    if (xf) return _tsOf(y) - _tsOf(x);
     var lx = x.lateMin != null ? 0 : 1, ly = y.lateMin != null ? 0 : 1;
     if (lx !== ly) return lx - ly;
     return (x.leftMin == null ? 9999 : x.leftMin) - (y.leftMin == null ? 9999 : y.leftMin);
@@ -4717,9 +4773,17 @@ function renderHome(j) {
 
   /* ⓪ 实时超时预警（最紧急，放最前；由 renderAlerts 填充） */
   h += '<div id="hmAlerts"></div>';
-  h += '<div id="attSec"></div>';
-  h += '<div id="dutySec"></div>';
-  h += '<div id="applySec"></div>';
+
+  /* ① 今日运营状态：出勤 / 值班 / 审批 收进【同一张卡】，用分隔线切开。
+     ★ 2026-12-10（用户「能合并显示的合并」）：原来是三张独立的卡，
+       每张都有标题、留白、边框，一屏只放得下两张，真正要紧的「今天几单」被挤下去。 */
+  h += '<section class="hm-sec dash-merged">' +
+    '<div class="hm-head"><h3>今日运营状态' +
+    '<span class="hint">出勤 · 值班预警 · 小休审批</span></h3></div>' +
+    '<div id="attSec" class="dash-sub"></div>' +
+    '<div id="dutySec" class="dash-sub"></div>' +
+    '<div id="applySec" class="dash-sub"></div>' +
+    '</section>';
 
   /* ① 今日 + 昨日 合并成一张卡
      ★ 2026-12-06（用户「我是要这两个合并显示呀。只保留第一张卡片就好」）：
@@ -4752,11 +4816,19 @@ function renderHome(j) {
   h += cell('人效', _eff == null ? '—' : _eff, _effY == null ? '' : _effY, ' 单/人');
   h += '</div></section>';
 
+  /* ② 业务摘要：质量 / 财务 / 人事 三小卡（只放「一眼看出好坏」的数字） */
+  h += '<div class="dash-biz" id="bizSec"></div>';
+
+  /* ③ 系统状态：数据到哪天、有没有缺口、占多少盘 —— 一行够了 */
+  h += '<div id="sysSec"></div>';
+
   /* ★★ 2026-12-10（用户「首页主看板，运营主功能」）：
      质量 / 财务 / 人事 / 待办 / 数据 / 存储 全部搬去运营页。
      首页只回答一个问题 ——「今天跑得怎么样」。搬运代码见 renderOpsSummary()。 */
 
   box.innerHTML = h;
+  renderBizCards(j);
+  renderSysLine(j);
   renderOpsSummary(j);
   if (HOME.alerts) { renderAlerts(HOME.alerts); updateAlertBadge(HOME.alerts); }
   loadAtt();
@@ -7424,6 +7496,7 @@ function schedLoad() {
         return;
       }
       SCHED.data = j;
+      SCHED.lastMs = Date.now() - t0;
       if (SCHED.tab === 'detail') schedRenderDetail(j, Date.now() - t0);
       else if (SCHED.tab === 'matrix') schedRenderMatrix(j, Date.now() - t0);
       else schedRenderAttend(j, Date.now() - t0);
@@ -7485,6 +7558,14 @@ function schedSfxCell(v, sub) {
     (sub ? '<div class="mx-f">' + sub + '</div>' : '') + '</td>';
 }
 
+function schedToggleGap() {
+  SCHED.onlyGap = !SCHED.onlyGap;
+  if (SCHED.data) {
+    var m = SCHED.tab === 'attend' ? 'attend' : undefined;
+    schedRenderMatrix(SCHED.data, SCHED.lastMs || 0, m);
+  }
+}
+
 function schedRenderMatrix(j, ms, mode) {
   var cols = j.cols || [];
   var rows = (j.rows || []).slice();
@@ -7495,6 +7576,26 @@ function schedRenderMatrix(j, ms, mode) {
   }
 
   var isAttend = (mode === 'attend');
+
+  /* ★ 2026-12-10（用户「排班帮我优化下」）：
+     矩阵原来按站点固定顺序排，哪站最缺人要靠眼睛一个个格子找。
+     现在每行先算「全天缺口合计」，按缺口【从大到小】排，最缺人的站永远在第一行；
+     再给一个「只看有缺口」的开关。缺口的定义与格子里的 +N 完全一致，不另起口径。 */
+  rows.forEach(function (r) {
+    var g = 0, plan = 0, act = 0, worst = null;
+    (r.cells || []).forEach(function (c) {
+      if (!c) return;
+      g += (c.gap || 0);
+      plan += (c.plan || 0);
+      act += (c.actual || 0);
+      if (c.rate != null && (worst === null || c.rate < worst)) worst = c.rate;
+    });
+    r._gap = g; r._plan = plan; r._act = act; r._worst = worst;
+  });
+  if (!isAttend) rows.sort(function (a, b) { return (b._gap || 0) - (a._gap || 0); });
+  if (!isAttend && SCHED.onlyGap) {
+    rows = rows.filter(function (r) { return (r._gap || 0) > 0.5; });
+  }
   function cell(c) {
     if (!c) return '<td class="mx-c"><div class="mx-g mx-gray">—</div></td>';
     var g = c.gap || 0;
@@ -7568,7 +7669,29 @@ function schedRenderMatrix(j, ms, mode) {
     (j.errors && j.errors.length ? '<div class="hint" style="color:#b3372c">部分站点失败：' + esc(j.errors[0]) + '</div>' : '') +
     '</div>';
 
-  $('schedBody').innerHTML = lvlBtn + tip +
+  /* 摘要条：一眼看出「今天到底缺不缺人」 */
+  var sumHtml = '';
+  if (!isAttend) {
+    var allGap = 0, allPlan = 0, allAct = 0, lack = 0;
+    (j.rows || []).forEach(function (r) {
+      allGap += (r._gap || 0); allPlan += (r._plan || 0); allAct += (r._act || 0);
+      if ((r._gap || 0) > 0.5) lack++;
+    });
+    var rate = allPlan > 0 ? (allAct * 100 / allPlan) : 0;
+    sumHtml = '<div class="sched-sum">' +
+      '<span>' + esc(j.date) + '</span>' +
+      '<span>' + (SCHED.level === 'site' ? '站点' : '商圈片') + ' <b>' + (j.rows || []).length + '</b></span>' +
+      '<span>已排 <b>' + Math.round(allAct) + '</b> / 应排 <b>' + Math.round(allPlan) + '</b></span>' +
+      '<span>达成 <b class="' + (rate >= 95 ? 'ok' : (rate >= 85 ? '' : 'bad')) + '">' +
+        (rate ? rate.toFixed(1) + '%' : '—') + '</b></span>' +
+      '<span>缺口合计 <b class="' + (allGap > 0 ? 'bad' : 'ok') + '">' +
+        (allGap > 0 ? '+' + Math.round(allGap) : Math.round(allGap)) + '</b></span>' +
+      '<span>' + lack + ' 个' + (SCHED.level === 'site' ? '站点' : '商圈片') + '缺人</span>' +
+      '<button class="mini" style="margin-left:auto" onclick="schedToggleGap()">' +
+        (SCHED.onlyGap ? '显示全部' : '只看有缺口') + '</button></div>';
+  }
+
+  $('schedBody').innerHTML = sumHtml + lvlBtn + tip +
     '<div class="mx-wrap"><table class="mx-tbl"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
 
   Array.prototype.forEach.call($('schedBody').querySelectorAll('.sched-lvl button'), function (b) {

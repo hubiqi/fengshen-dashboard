@@ -80,10 +80,10 @@ body.view-ops  #homeView{display:none}
 /* 今日主数字：一眼看到 4 个核心 */
 /* ★ 2026-12-06：今日+昨日合并成一张 6 格卡（完单/准时率/妥投率/不满率/单均复合/出勤骑手） */
 .hm-big{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.hm-big.hm-big6{grid-template-columns:repeat(2,1fr)}
+.hm-big.hm-big6{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (min-width:560px){.hm-big.hm-big6{grid-template-columns:repeat(3,1fr)}}
 @media (min-width:900px){.hm-big.hm-big6{grid-template-columns:repeat(6,1fr)}}
-@media (max-width:380px){.hm-big{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:380px){.hm-big,.hm-big.hm-big6{grid-template-columns:repeat(2,1fr)}}
 .hm-cell{background:#f7f9fc;border-radius:9px;padding:9px 10px}
 .hm-cell .k{font-size:11px;color:var(--sub);white-space:nowrap}
 .hm-cell .v{font-size:19px;font-weight:680;color:var(--fg);margin-top:1px;
@@ -1269,3 +1269,68 @@ body.lock{overflow:hidden}
 .ap-cd-hot{color:#c2410c;font-weight:700}
 .ap-cd-go{color:#0f766e;font-weight:700}
 .ap-other{background:#eef2f7;color:#475569}
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   驾驶舱首页（2026-12-10 重构）
+   设计原则：① 一个区块只说一件事 ② 状态用「点 + 颜色」，不用大色块
+   ③ 首页只读、点进运营看明细 ④ 同一条信息不重复出现
+   ═══════════════════════════════════════════════════════════════════ */
+/* 合并卡：出勤 / 值班 / 审批 三块共用一张白卡，用分隔线切开 */
+.dash-merged .dash-sub .hm-sec{background:transparent;border:0;border-radius:0;padding:9px 0 5px}
+.dash-merged .dash-sub+.dash-sub .hm-sec{border-top:1px solid #f2f4f8}
+.dash-merged .hm-head{margin-bottom:6px;align-items:center}
+.dash-merged .hm-head h3{font-size:12.5px;font-weight:600;color:var(--fg)}
+.dash-merged .hm-head h3 .hint{font-size:11px}
+.dash-merged .hm-big,.dash-merged .hm-big4{grid-template-columns:repeat(4,1fr)}
+.dash-merged .hm-cell{background:#f8fafc;padding:7px 9px}
+.dash-merged .hm-cell .v{font-size:16px}
+
+/* KPI 卡：数字 + 昨日对比 + 状态色 */
+.hm-cell .d .up{color:#0f9960}
+.hm-cell .d .down{color:#d93a3a}
+
+/* 业务摘要：质量 / 财务 / 人事 三张小卡 */
+/* 手机上两列：质量/财务一行，人事半行 —— 比竖着排三张省 2/3 屏 */
+.dash-biz{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:680px){.dash-biz{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* 第三张（人事）跨两列，别在半行里挤成省略号 */
+  .dash-biz>.biz-card:nth-child(3){grid-column:span 2}}
+.biz-card{background:#fff;border:1px solid var(--line);border-radius:12px;
+  padding:11px 12px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.biz-card .bh{display:flex;justify-content:space-between;align-items:baseline;
+  font-size:12.5px;font-weight:650;color:var(--fg)}
+.biz-card .bh .go{font-size:11px;color:var(--blue);cursor:pointer;font-weight:400}
+.biz-card .brow{display:flex;justify-content:space-between;gap:6px;
+  font-size:12px;color:var(--sub);white-space:nowrap;min-width:0}
+.biz-card .brow>span{overflow:hidden;text-overflow:ellipsis}
+.biz-card .brow>b{white-space:nowrap;flex:none}
+.biz-card .brow b{color:var(--fg);font-weight:650;font-variant-numeric:tabular-nums}
+.biz-card .brow b.warn{color:#c2410c}
+.biz-card .brow b.ok{color:#0f766e}
+
+/* 系统状态：一行细条，永远不占地方 */
+.sys-line{display:flex;flex-wrap:wrap;gap:4px 16px;background:#fff;
+  border:1px solid var(--line);border-radius:10px;padding:8px 12px;
+  font-size:11.5px;color:var(--sub)}
+.sys-line span{white-space:nowrap}
+.sys-line b{color:var(--fg);font-weight:650;font-variant-numeric:tabular-nums}
+.sys-line i{width:6px;height:6px;border-radius:50%;display:inline-block;
+  margin-right:5px;vertical-align:1px;font-style:normal}
+
+/* 运营页功能入口 */
+.ops-tools{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 12px}
+.ops-tools button{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);
+  background:#fff;color:var(--fg);border-radius:10px;padding:9px 13px;font-size:13px;
+  font-weight:550;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.ops-tools button:active{transform:scale(.98);background:#f4f6fa}
+.ops-tools button em{font-style:normal;font-size:11px;color:var(--sub);font-weight:400}
+
+/* 排班摘要条 */
+.sched-sum{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;
+  background:#fff;border:1px solid var(--line);border-radius:12px;
+  padding:10px 14px;margin-bottom:10px;font-size:12.5px;color:var(--sub)}
+.sched-sum b{font-size:15px;font-weight:680;color:var(--fg);margin-left:4px;
+  font-variant-numeric:tabular-nums}
+.sched-sum b.bad{color:#c2410c}
+.sched-sum b.ok{color:#0f766e}
