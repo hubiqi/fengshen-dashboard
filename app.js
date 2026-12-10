@@ -3851,12 +3851,24 @@ function openDuty() {
     body: '<div id="dutyBody"></div>'
   });
   paintDuty($('dutyBody'));
-  if (!DUTY.timer) {
-    DUTY.timer = setInterval(function () {
-      if (!$('dutyBody')) { clearInterval(DUTY.timer); DUTY.timer = null; return; }
-      loadDuty();
-    }, 60000);
-  }
+  dutyRestartTimer();
+}
+
+/* ★ 2026-12-10（用户「刷新数据跟推送间隔分开设置」，默认 30 秒，10~180 可调）：
+   弹窗开着时按 refreshSec 轮询，和后台自动推送的 everyMin 完全独立。 */
+function dutyRefreshSec() {
+  var c = (DUTY.data && DUTY.data.cfg) || {};
+  var v = parseInt(c.refreshSec, 10);
+  if (!(v >= 10 && v <= 180)) v = 30;
+  return v;
+}
+
+function dutyRestartTimer() {
+  if (DUTY.timer) { clearInterval(DUTY.timer); DUTY.timer = null; }
+  DUTY.timer = setInterval(function () {
+    if (!$('dutyBody')) { clearInterval(DUTY.timer); DUTY.timer = null; return; }
+    loadDuty();
+  }, dutyRefreshSec() * 1000);
 }
 
 function dutyTab(t) {
@@ -3891,6 +3903,15 @@ function paintDuty(box) {
       ' · 提前量 ' + dutyDur(d.leadSec) + '</div>';
 
     var dur = d.dur || [], ord = d.order || [];
+    /* ★ 2026-12-10：采样状态提示。
+       cold = 刚打开，只有基准还没对比；stale = 隔太久重建了基准。
+       这两种情况时长预警一定为空，不说明白用户会以为功能坏了。 */
+    var gs = d.growState, gsTxt = '';
+    if (gs === 'cold') gsTxt = '首次采样，' + dutyRefreshSec() + ' 秒后再看就能判断时长走没走';
+    else if (gs === 'stale') gsTxt = '距上次采样超过 3 分钟，基准已重置，' + dutyRefreshSec() + ' 秒后出结果';
+    else if (gs === 'fast') gsTxt = '两次采样间隔太近，下一轮再判断';
+    if (gsTxt) h += '<div class="ap-err" style="background:#eff6ff;color:#1d4ed8;font-size:12px">' + esc(gsTxt) + '</div>';
+
     h += '<div class="ap-sec">时长不够<em style="font-weight:400;color:#94a3b8">（离线或时长停滞，按现状干不满）</em></div>';
     h += dur.map(function (x) {
       return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
@@ -3945,7 +3966,7 @@ function openDutyCfg() {
     head: '<b>值班预警设置</b><em>改完点保存</em>',
     body: '<div class="ap-sec">时长预警阈值（冗余低于就提示）</div>' +
       '<div class="ap-pr"><span>当前时段</span><input id="duThC" type="number" value="' +
-      (th.current || 15) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
+      (th.current || 20) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
       '<div class="ap-pr"><span>全天</span><input id="duThA" type="number" value="' +
       (th.allday || 60) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
       '<div class="ap-sec">单量预警提前量（快下班前多久开始盯）</div>' +
@@ -3955,6 +3976,10 @@ function openDutyCfg() {
       (ld.allday || 180) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟</em></div>' +
       '<div class="ap-pr"><span>容忍线</span><input id="duTol" type="number" value="' +
       (cfg.tolerance || 5) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">分钟（差太多就不提醒）</em></div>' +
+      '<div class="ap-sec">刷新间隔（弹窗开着时多久拉一次数据）</div>' +
+      '<div class="ap-pr"><span>间隔</span><input id="duRefresh" type="number" min="10" max="180" value="' +
+      (cfg.refreshSec || 30) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">秒（10~180）</em></div>' +
+      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span><span>时长预警要比对前后两次的有效时长：<br>间隔 ≤3 分钟才判断，超了就重建基准</span></div>' +
       '<div class="ap-sec">钉钉群机器人</div>' +
       '<div class="ap-pr"><span>webhook</span><input id="duWeb" type="text" value="' +
       esc(ding.webhook || '') + '" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..."></div>' +
@@ -3974,16 +3999,17 @@ function openDutyCfg() {
 function dutySaveCfg() {
   var g = function (id) { var e = $(id); return e ? e.value : ''; };
   var cfg = {
-    threshold: { current: Number(g('duThC')) || 15, allday: Number(g('duThA')) || 60 },
+    threshold: { current: Number(g('duThC')) || 20, allday: Number(g('duThA')) || 60 },
     lead: { current: Number(g('duLdC')) || 30, allday: Number(g('duLdA')) || 180 },
     tolerance: Number(g('duTol')) || 5,
+    refreshSec: Math.min(180, Math.max(10, Number(g('duRefresh')) || 30)),
     ding: { webhook: g('duWeb').trim(), secret: g('duSec').trim() },
     auto: { enabled: !!g('duAuto'), everyMin: Number(g('duEvery')) || 10 }
   };
   api('/api/duty/config', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ _acct: ACCT, cfg: cfg }) }).then(function (r) {
-    if (r && r.ok) { toast('已保存'); openDuty(); loadDuty(); }
+    if (r && r.ok) { toast('已保存'); openDuty(); loadDuty(); dutyRestartTimer(); }
     else toast('保存失败：' + ((r && r.error) || '未知'));
   }).catch(function (e) { toast('保存失败：' + String(e).slice(0, 60)); });
 }
