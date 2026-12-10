@@ -3047,7 +3047,7 @@ function renderAlerts(a) {
   var host = document.getElementById('hmAlerts');
   if (!host) return;
   if (!a || a.ok === false) {
-    host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3>' +
+    host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警' + hmDot('alerts') + '</h3>' +
       '<span class="go" onclick="alertsForce()">刷新</span></div>' +
       '<div class="hm-row"><span class="lbl">' +
       esc((a && (a.msg || a.err)) || '未就绪') + '</span></div></section>';
@@ -3058,7 +3058,7 @@ function renderAlerts(a) {
   var _failTxt = ((a.failed || []).length)
     ? ' · <b style="color:#b35a00">' + a.failed.map(function (f) {
         return esc(f.name || f.team); }).join('/') + ' 取数失败</b>' : '';
-  var head = '<div class="hm-head"><h3>实时超时预警' +
+  var head = '<div class="hm-head"><h3>实时超时预警' + hmDot('alerts') +
     (a.total || _failTxt ? '<span class="hint">在途 ' + a.total + ' 单' +
       (a.lateN ? ' · 超时 ' + a.lateN : '') + _failTxt + '</span>' : '') +
     '</h3><span class="go" onclick="alertsForce()">' +
@@ -3326,7 +3326,7 @@ function alertsForce() {
     })
     .catch(function (e) {
       done();
-      if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警</h3>' +
+      if (host) host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警' + hmDot('alerts') + '</h3>' +
         '<span class="go" onclick="alertsForce()">刷新</span></div>' +
         '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 60)) + '</span></div></section>';
     });
@@ -3676,7 +3676,7 @@ function renderAttCard() {
   if (!box) return;
   var j = ATT.data;
   if (!j) {
-    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>出勤</h3></div>' +
+    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>出勤' + hmDot('duty') + hmDot('duty') + '</h3></div>' +
       '<div class="hm-row"><span class="lbl">加载中…</span></div></section>';
     return;
   }
@@ -3827,6 +3827,103 @@ var DUTY_HB = {
   bad:  { c: '#dc2626', t: '异常', d: '采样失败或数据过期' },
   idle: { c: '#94a3b8', t: '待机', d: '未开启自动推送，也无人查看' }
 };
+
+/* ★★ 2026-12-10（用户「所有模块都要有健康检查，按接口/进程分开检查」）：
+   后端 health.py 给每个后台线程记「进程心跳」+「接口结果」两个维度，
+   /api/health 返回全部模块的判定（纯内存，不发任何平台请求）。
+   前端只拉一次、缓存 60 秒，各卡片标题旁挂一个小圆点。 */
+var HLM = { at: 0, mods: {}, worst: '', loading: false };
+
+function loadHealth(force) {
+  if (!force && Date.now() - HLM.at < 60000 && HLM.at) return;
+  if (HLM.loading) return;
+  HLM.loading = true;
+  api('/api/health').then(function (j) {
+    var h = (j && j.modules) || {};
+    HLM.mods = h.mods || {};
+    HLM.worst = h.state || '';
+    HLM.at = Date.now();
+    HLM.loading = false;
+    refreshHealthDots();
+  }).catch(function () { HLM.loading = false; });
+}
+
+function hmOf(mod) { return HLM.mods[mod] || null; }
+
+/* 卡片标题旁的小圆点。mod 支持逗号分隔（多模块取最差）。 */
+function hmDot(mod, label) {
+  var list = String(mod).split(',');
+  var best = null, rank = { ok: 0, idle: 1, warn: 2, bad: 3 }, worst = -1;
+  for (var i = 0; i < list.length; i++) {
+    var m = hmOf(list[i].trim());
+    if (!m) continue;
+    var r = rank[m.state] == null ? 0 : rank[m.state];
+    if (r > worst) { worst = r; best = m; }
+  }
+  if (!best) return '';
+  var col = { ok: '#16a34a', warn: '#f59e0b', bad: '#dc2626', idle: '#94a3b8' }[best.state] || '#94a3b8';
+  var txt = label || { ok: '健康', warn: '降级', bad: '异常', idle: '待机' }[best.state] || '';
+  return '<i class="hm-hdot" data-mod="' + mod + '" onclick="hmAll(\'' + mod + '\')"' +
+    ' style="display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:6px;' +
+    'vertical-align:middle;background:' + col + '"></i>' +
+    (txt ? '<span class="hm-hlbl" style="font-size:11px;font-weight:400;color:' + col +
+      ';margin-left:4px;vertical-align:middle">' + txt + '</span>' : '');
+}
+
+function refreshHealthDots() {
+  var ns = document.querySelectorAll('.hm-hdot');
+  for (var i = 0; i < ns.length; i++) {
+    var mods = (ns[i].getAttribute('data-mod') || '').split(',');
+    var rank = { ok: 0, idle: 1, warn: 2, bad: 3 }, worst = -1, st = 'idle';
+    for (var k = 0; k < mods.length; k++) {
+      var m = hmOf(mods[k].trim());
+      if (!m) continue;
+      var r = rank[m.state] == null ? 0 : rank[m.state];
+      if (r > worst) { worst = r; st = m.state; }
+    }
+    ns[i].style.background = ({ ok: '#16a34a', warn: '#f59e0b', bad: '#dc2626', idle: '#94a3b8' })[st] || '#94a3b8';
+  }
+}
+
+function hmAll(focus) {
+  var rank = { ok: 0, idle: 1, warn: 2, bad: 3 };
+  var rows = [];
+  for (var k in HLM.mods) rows.push({ id: k, v: HLM.mods[k] });
+  rows.sort(function (a, b) {
+    return (rank[b.v.state] || 0) - (rank[a.v.state] || 0);
+  });
+  var col = { ok: '#16a34a', warn: '#f59e0b', bad: '#dc2626', idle: '#94a3b8' };
+  var nm = { ok: '健康', warn: '降级', bad: '异常', idle: '待机' };
+  var nOk = 0;
+  rows.forEach(function (r) { if (r.v.state === 'ok') nOk++; });
+  var body = '';
+  if (!rows.length) {
+    body = '<div class="ap-item">还没拿到健康数据，稍等几秒…</div>';
+  } else {
+    for (var i = 0; i < rows.length; i++) {
+      var v = rows[i].v;
+      var c = col[v.state] || '#94a3b8';
+      var hit = focus && (',' + focus + ',').indexOf(',' + rows[i].id + ',') >= 0;
+      body += '<div class="ap-item"' + (hit ? ' style="background:#f8fafc"' : '') + '>' +
+        '<div class="ap-i1"><b>' + esc(v.label || rows[i].id) + '</b>' +
+        '<span style="color:' + c + ';font-size:12px;margin-left:8px">' +
+        (nm[v.state] || v.state) + '</span>' +
+        '<span style="float:right;color:#94a3b8;font-size:11px">' +
+        (v.kind === 'proc' ? '进程' : '数据') + '</span></div>' +
+        '<div class="ap-i2"><b class="ap-facts">' + esc(v.why || '') + '</b>' +
+        (v.runs ? ' · ' + v.runs + ' 轮' : '') + (v.fails ? ' · 失败 ' + v.fails : '') +
+        (v.lastOkTxt ? ' · 上次成功 ' + esc(v.lastOkTxt) : '') +
+        (v.rows != null ? ' · ' + v.rows + ' 条' : '') + '</div></div>';
+    }
+  }
+  body += '<div class="ap-sec">判定</div>' +
+    '<div class="ap-item" style="color:#64748b;font-size:12px;line-height:1.7">' +
+    '进程类：超时未心跳=异常，3 倍内=降级<br>' +
+    '数据类：超过刷新周期 2 倍未更新=降级<br>' +
+    '全部读内存心跳，不额外请求平台</div>';
+  applyModal({ head: '<div><b>模块健康</b>' +
+    '<div class="ap-sub">' + nOk + ' / ' + rows.length + ' 正常</div></div>', body: body });
+}
 
 function dutyHbHtml(j) {
   var h = (j && j.health) || {};
@@ -4234,7 +4331,7 @@ function renderApplyCard() {
   if (!box) return;
   var j = APPLY.data;
   if (!j || !j.ok) {
-    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>小休审批</h3></div>' +
+    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>小休审批' + hmDot('apply') + '</h3></div>' +
       '<div class="hm-row"><span class="lbl">未加载</span></div></section>';
     return;
   }
@@ -4243,7 +4340,7 @@ function renderApplyCard() {
   var today = j.today || {};
   var inWin = j.inWindow;
   box.innerHTML = '<section class="hm-sec"><div class="hm-head">' +
-    '<h3>小休审批<span class="hint">' +
+    '<h3>小休审批' + hmDot('apply') + '<span class="hint">' +
     (on ? (inWin ? '运行中' : '已开启 · 当前不在时段') : '已关闭') +
     ' · ' + esc(applyWindowsText(cfg)) + '</span></h3>' +
     '<span class="go" onclick="openApply()">明细 ›</span></div>' +
@@ -4637,7 +4734,7 @@ function renderHome(j) {
       '<div class="d">' + (yv ? '昨日 ' + yv : '') + '</div></div>';
   }
   h += '<section class="hm-sec" data-go="ops">' +
-    '<div class="hm-head"><h3>今日 ' + esc(j.today) +
+    '<div class="hm-head"><h3>今日 ' + esc(j.today) + hmDot('waybill') +
     ' <span class="hint" style="font-weight:400">截至 ' + _hhmm + '</span></h3>' +
     '<span class="go" data-go="ops">运营明细 ›</span></div>';
   h += '<div class="hm-big hm-big6">';
@@ -4665,6 +4762,7 @@ function renderHome(j) {
   loadAtt();
   loadDuty();
   loadApply();
+  loadHealth();
   alertPollStart();
   box.querySelectorAll('[data-go]').forEach(function (el) {
     el.onclick = function (ev) {
