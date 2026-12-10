@@ -3891,14 +3891,15 @@ function paintDuty(box) {
       ' · 提前量 ' + dutyDur(d.leadSec) + '</div>';
 
     var dur = d.dur || [], ord = d.order || [];
-    h += '<div class="ap-sec">时长不走<em style="font-weight:400;color:#94a3b8">（按现在速度这班干不满）</em></div>';
+    h += '<div class="ap-sec">时长不够<em style="font-weight:400;color:#94a3b8">（离线或时长停滞，按现状干不满）</em></div>';
     h += dur.map(function (x) {
       return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.name) + '</b>' +
         '<em>' + esc(String(x.site || '').replace(/-UB$/, '')) + '</em>' +
         '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
         '<div class="ap-i2"><b class="ap-facts">有效 ' + dutyDur(x.valid) + ' / 目标 ' +
-        dutyDur(x.target) + ' · 冗余 <b style="color:#c2410c">' + dutyDur(x.redundant) +
-        '</b></b> ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
+        dutyDur(x.target) + ' · 冗余 <b style="color:#c2410c">' + dutyDur(x.redundant) + '</b>' +
+        (x.why ? '<span style="color:#94a3b8"> ｜ ' + esc(x.why) + '</span>' : '') +
+        ' ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
     }).join('') || '<div class="ap-empty">没有时长预警</div>';
 
     h += '<div class="ap-sec">单量不够<em style="font-weight:400;color:#94a3b8">（剩余时间内补不齐）</em></div>';
