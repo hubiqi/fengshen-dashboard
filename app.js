@@ -2903,6 +2903,7 @@ function setView(v) {
   }
   try { localStorage.setItem('fs_view', HOME.view); } catch (e) {}
   if (HOME.view === 'home') loadHome();
+  else if (!$('opsSummary') || !$('opsSummary').innerHTML) renderOpsSummary();
 }
 
 function loadHome(force) {
@@ -2931,6 +2932,97 @@ function loadHome(force) {
       box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>汇总失败</h3></div>' +
         '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 80)) + '</span></div></div>';
     });
+}
+
+/* ═══════════ 运营页汇总（2026-12-10 从首页搬来的）═══════════
+   用户原话：「首页主看板，运营主功能」。
+   这几块的共同点：都不是"今天"的事 —— 违规是近 3 天滚动、账单和名册是月度、
+   数据同步是运维视角。放首页会把「今天几单」淹没，放运营页正合适。 */
+function renderOpsSummary(j) {
+  var box = $('opsSummary');
+  if (!box) return;
+  j = j || HOME.data;
+  if (!j) { box.innerHTML = ''; return; }
+  var h = '';
+
+  /* ① 质量（违规单 + 抽检） */
+  var _v3 = (j.vio && j.vio.d3) || null;
+  var _qc = j.qc || null;
+  if ((_v3 && _v3.n) || (_qc && _qc.n)) {
+    var sRate = (_v3 && (_v3.success + _v3.failed) > 0)
+      ? (_v3.success * 100 / (_v3.success + _v3.failed)).toFixed(0) + '%' : '—';
+    h += '<section class="panel"><div class="todo-head"><h2>质量 ' +
+      '<span class="hint">近 3 天</span></h2>' +
+      '<div class="todo-btns"><button class="mini" onclick="openVio()">违规明细 ›</button></div></div>' +
+      '<div class="hm-rows">';
+    if (_v3 && _v3.n) {
+      h += '<div class="hm-row"><span class="lbl">违规单</span><span class="val">' +
+        _v3.n + ' 单<em>涉及 ' + _money(_v3.amount) + ' 元</em></span></div>' +
+        '<div class="hm-row' + (_v3.appealable ? ' warn' : '') +
+        '"><span class="lbl">待申诉</span><span class="val">' +
+        '<b style="color:#c2410c">' + _v3.appealable + '</b> 单<em>申诉中 ' +
+        _v3.appealing + ' · 成功率 ' + sRate + '</em></span></div>';
+      if (_v3.urgent) h += '<div class="hm-row"><span class="lbl">最近过期</span><span class="val">' +
+        esc(_v3.urgent.rider || '—') + '<em>' + esc(_v3.urgent.expire || '') + '后</em></span></div>';
+    }
+    if (_qc && _qc.n) {
+      h += '<div class="hm-row' + (_qc.waitPunish ? ' warn' : '') +
+        '"><span class="lbl">抽检</span><span class="val">' + _qc.n +
+        ' 次<em>不合格 ' + _qc.bad + ' · 待处罚 ' + _qc.waitPunish +
+        (_qc.amount ? ' · ' + _money(_qc.amount) + ' 元' : '') + '</em></span></div>';
+    }
+    h += '</div></section>';
+  }
+
+  /* ② 财务 */
+  if (j.fin) {
+    h += '<section class="panel"><div class="todo-head"><h2>财务 ' +
+      '<span class="hint">' + esc(j.fin.ym) + '</span></h2>' +
+      '<div class="todo-btns"><button class="mini" data-go="fin">账单 ›</button></div></div>' +
+      '<div class="hm-rows">' +
+      '<div class="hm-row"><span class="lbl">骑手数</span><span class="val">' + num(j.fin.riders) + ' 人</span></div>' +
+      '<div class="hm-row"><span class="lbl">账单总额</span><span class="val">' + _money(j.fin.amount) + ' 元</span></div>' +
+      '<div class="hm-row"><span class="lbl">完单数</span><span class="val">' + num(j.fin.orders) + '</span></div>' +
+      '</div></section>';
+  }
+
+  /* ③ 人事 */
+  if (j.hr) {
+    h += '<section class="panel"><div class="todo-head"><h2>人事</h2>' +
+      '<div class="todo-btns"><button class="mini" data-go="hr">名册 ›</button></div></div>' +
+      '<div class="hm-rows">' +
+      '<div class="hm-row"><span class="lbl">在职</span><span class="val">' + num(j.hr.onJob) +
+      ' 人<em>名册共 ' + num(j.hr.all) + '</em></span></div>' +
+      '<div class="hm-row"><span class="lbl">近 30 天离职</span><span class="val">' + num(j.hr.left30) +
+      '<em>其中自离 ' + num(j.hr.selfQuit30) + '</em></span></div>' +
+      '</div></section>';
+  }
+
+  /* ④ 数据同步 */
+  if (j.sync) {
+    var sy = j.sync, ok = (!sy.gaps && !sy.todayEmpty);
+    h += '<section class="panel"><div class="todo-head"><h2>数据同步</h2></div>' +
+      '<div class="hm-rows">' +
+      (sy.through ? '<div class="hm-row"><span class="lbl">今日数据</span><span class="val">截至 ' +
+        esc(sy.through) + '</span></div>' : '') +
+      '<div class="hm-row"><span class="lbl">最新日期</span><span class="val">' + esc(sy.latest || '—') + '</span></div>' +
+      '<div class="hm-row' + (ok ? '' : ' warn') + '"><span class="lbl">缺口</span><span class="val">' +
+      (sy.gaps ? sy.gaps + ' 天未更新' : (sy.todayEmpty ? '今天还没单' : '无')) + '</span></div>' +
+      '<div class="hm-row"><span class="lbl">库内运单</span><span class="val">' + fmtNumShort(sy.rows) + '</span></div>' +
+      (j.storage && j.storage.mb ? '<div class="hm-row"><span class="lbl">数据占用</span><span class="val">' +
+        j.storage.mb + ' MB<em>' + num(j.storage.days) + ' 天 · ' + num(j.storage.waybill) + ' 单</em></span></div>' : '') +
+      '</div></section>';
+  }
+
+  box.innerHTML = h;
+  box.querySelectorAll('[data-go]').forEach(function (el) {
+    el.onclick = function (ev) {
+      ev.stopPropagation();
+      var g = el.getAttribute('data-go');
+      if (g === 'fin') { var b1 = $('btnFin'); if (b1) b1.click(); return; }
+      if (g === 'hr') { var b2 = $('btnHr'); if (b2) b2.click(); return; }
+    };
+  });
 }
 
 /* 环比：两个数都有效才给箭头 */
@@ -3721,12 +3813,10 @@ function renderApplyCard() {
     '<div class="hm-row"><span class="lbl">今日处理</span><span class="val">拒绝 ' +
     (today.reject || 0) + ' · 放过 ' + (today.leave || 0) +
     (today.fail ? ' · 失败 ' + today.fail : '') + '</span></div>' +
-    '<div class="ap-btnrow">' +
-    '<button class="ap-btn' + (on ? ' on' : '') + '" onclick="applyToggle(' + (!on) + ')">' +
-    (on ? '关闭自动审批' : '开启自动审批') + '</button>' +
-    '<button class="ap-btn ghost" onclick="openApplyCfg()">设置</button>' +
-    '<button class="ap-btn ghost" onclick="applyRunNow(this)">立即跑一轮</button>' +
-    '</div></div></section>';
+    /* ★ 2026-12-10：按钮全搬进明细弹窗了。
+       首页是【看板】，只回答"现在什么状态"，不该出现开关 ——
+       手指滑屏时很容易误触把自动审批关掉。 */
+    '</div></section>';
 }
 
 function applyToggle(on) {
@@ -3879,6 +3969,19 @@ function applyRecentHtml(j) {
   return rows || ('<div class="ap-empty">还没有处理记录' + (enabled ? '' : '（自动审批未开启）') + '</div>');
 }
 
+/* ★ 2026-12-10：开关和操作搬进弹窗（首页卡只剩状态）。
+   放最顶部，一进来就能改，不用再滚到底。 */
+function applyToolbarHtml(j) {
+  var cfg = (j && j.cfg) || {};
+  var on = !!cfg.enabled;
+  return '<div class="ap-btnrow" style="margin-bottom:10px">' +
+    '<button class="ap-btn' + (on ? ' on' : '') + '" onclick="applyToggle(' + (!on) + ')">' +
+    (on ? '关闭自动审批' : '开启自动审批') + '</button>' +
+    '<button class="ap-btn ghost" onclick="openApplyCfg()">设置</button>' +
+    '<button class="ap-btn ghost" onclick="applyRunNow(this)">立即跑一轮</button>' +
+    '</div>';
+}
+
 function applyBodyHtml(j) {
   var enabled = !!(j.cfg && j.cfg.enabled);
   var td = j.today || {};
@@ -3901,7 +4004,7 @@ function paintApplyModal(j) {
   var old = $('apBody');
   if (!old) return;
   var sc = old.scrollTop;
-  old.innerHTML = applyBodyHtml(j);
+  old.innerHTML = applyToolbarHtml(j) + applyBodyHtml(j);   // 工具栏在 apBody 内，一起重画
   old.scrollTop = sc;
   var hd = $('apSub');
   if (hd) hd.textContent = '待审批 ' + (j.pending || 0) + ' 单 · 当前时段 ' + (j.period || '—');
@@ -3914,7 +4017,7 @@ function openApply() {
     applyModal({
       head: '<b>小休审批明细</b><em id="apSub">待审批 ' +
         (APPLY.data.pending || 0) + ' 单 · 当前时段 ' + esc(APPLY.data.period || '—') + '</em>',
-      body: applyBodyHtml(APPLY.data)
+      body: applyToolbarHtml(APPLY.data) + applyBodyHtml(APPLY.data)
     });
     var b0 = document.querySelector('#apModal .ap-body');
     if (b0) b0.id = 'apBody';
@@ -4103,101 +4206,20 @@ function renderHome(j) {
   h += cell('不满率', pct(t && t.dissat, 3), y ? pct(y.dissat, 3) : '');
   h += cell('单均复合', (t && t.duration != null ? Number(t.duration).toFixed(0) : '—'), 
             (y && y.duration != null ? Number(y.duration).toFixed(0) + 's' : ''), 's');
-  h += cell('出勤骑手', num(t && t.riders), y ? num(y.riders) : '', '人');
+  /* ★ 2026-12-10：原来这格是「出勤骑手 N 人」，跟上面出勤卡的
+     「应排/在线/排班未在线」是同一件事的两个口径，两个数摆一起会打架。
+     换成人效（单/人）—— 这个维度首页原来完全没有。 */
+  var _eff = (t && t.orders && t.riders) ? (t.orders / t.riders).toFixed(1) : null;
+  var _effY = (y && y.orders && y.riders) ? (y.orders / y.riders).toFixed(1) : null;
+  h += cell('人效', _eff == null ? '—' : _eff, _effY == null ? '' : _effY, ' 单/人');
   h += '</div></section>';
 
-  /* ② 质量（违规单 + 抽检）
-     ★ 2026-12-06：违规单每天 300+ 条带申诉倒计时；抽检不合格要申诉否则扣钱。
-     合成一张「质量」卡，避免首页卡片太多。 */
-  var _v3 = (j.vio && j.vio.d3) || null;
-  var _qc = j.qc || null;
-  if ((_v3 && _v3.n) || (_qc && _qc.n)) {
-    var sRate = (_v3 && (_v3.success + _v3.failed) > 0)
-      ? (_v3.success * 100 / (_v3.success + _v3.failed)).toFixed(0) + '%' : '—';
-    h += '<section class="hm-sec"><div class="hm-head"><h3>质量 ' +
-      '<span class="hint" style="font-weight:400">近 3 天</span></h3>' +
-      '<span class="go" onclick="openVio()">查看 ›</span></div><div class="hm-rows">';
-    if (_v3 && _v3.n) {
-      var ur = _v3.urgent;
-      h += '<div class="hm-row"><span class="lbl">违规单</span><span class="val">' +
-        _v3.n + ' 单<em>涉及 ' + _money(_v3.amount) + ' 元</em></span></div>' +
-        '<div class="hm-row' + (_v3.appealable ? ' warn' : '') +
-        '"><span class="lbl">待申诉</span><span class="val">' +
-        '<b style="color:#c2410c">' + _v3.appealable + '</b> 单<em>申诉中 ' +
-        _v3.appealing + ' · 成功率 ' + sRate + '</em></span></div>' +
-        (ur ? '<div class="hm-row"><span class="lbl">' + esc(ur.rider || '—') +
-          '</span><span class="val">' + esc(ur.expire || '') + '后过期</span></div>' : '');
-    }
-    if (_qc && _qc.n) {
-      h += '<div class="hm-row' + (_qc.waitPunish ? ' warn' : '') +
-        '"><span class="lbl">抽检</span><span class="val">' + _qc.n +
-        ' 次<em>不合格 <b style="color:' + (_qc.bad ? '#c2410c' : 'inherit') + '">' +
-        _qc.bad + '</b> · 待处罚 ' + _qc.waitPunish +
-        (_qc.amount ? ' · ' + _money(_qc.amount) + ' 元' : '') + '</em></span></div>';
-    }
-    h += '</div></section>';
-  }
-
-  /* ③ 财务 */  /* ③ 财务 */
-  if (j.fin) {
-    h += '<section class="hm-sec"><div class="hm-head"><h3>财务 · ' + esc(j.fin.ym) + '</h3>' +
-      '<span class="go" data-go="fin">账单 ›</span></div><div class="hm-rows">' +
-      '<div class="hm-row"><span class="lbl">骑手数</span><span class="val">' + num(j.fin.riders) + ' 人</span></div>' +
-      '<div class="hm-row"><span class="lbl">账单总额</span><span class="val">' + _money(j.fin.amount) + ' 元</span></div>' +
-      '<div class="hm-row"><span class="lbl">完单数</span><span class="val">' + num(j.fin.orders) + '</span></div>' +
-      '</div></section>';
-  }
-
-  /* ④ 人事 */
-  if (j.hr) {
-    var hr2 = j.hr;
-    h += '<section class="hm-sec"><div class="hm-head"><h3>人事</h3>' +
-      '<span class="go" data-go="hr">名册 ›</span></div><div class="hm-rows">' +
-      '<div class="hm-row"><span class="lbl">在职</span><span class="val">' + num(hr2.onJob) +
-      ' 人<em>名册共 ' + num(hr2.all) + '</em></span></div>' +
-      '<div class="hm-row"><span class="lbl">近 30 天离职</span><span class="val">' + num(hr2.left30) +
-      '<em>其中自离 ' + num(hr2.selfQuit30) + '</em></span></div>' +
-      '</div></section>';
-  }
-
-  /* ⑤ 待办 */
-  h += '<section class="hm-sec"><div class="hm-head"><h3>待办</h3>' +
-    '<span class="go" data-go="todo">查看 ›</span></div>';
-  if (j.todo) {
-    h += '<div class="hm-rows">' +
-      '<div class="hm-row' + (j.todo.total > 0 ? ' warn' : '') + '"><span class="lbl">未处理</span><span class="val">' +
-      num(j.todo.total) + ' 项</span></div>' +
-      '<div class="hm-row"><span class="lbl">商站 / 离职 / 发薪</span><span class="val">' +
-      num(j.todo.merchant) + ' / ' + num(j.todo.resign) + ' / ' + num(j.todo.salary) + '</span></div>' +
-      '</div>';
-  } else {
-    h += '<div class="hm-row"><span class="lbl">待办还未加载（进「运营」页会触发）</span></div>';
-  }
-  h += '</section>';
-
-  /* ⑥ 数据同步 */
-  if (j.sync) {
-    var sy = j.sync, ok = (!sy.gaps && !sy.todayEmpty);
-    h += '<section class="hm-sec"><div class="hm-head"><h3>数据</h3>' +
-      '<span class="go" data-go="ops">同步状态 ›</span></div><div class="hm-rows">' +
-      (sy.through ? '<div class="hm-row"><span class="lbl">今日数据</span><span class="val">' +
-        '截至 ' + esc(sy.through) + '</span></div>' : '') +
-      '<div class="hm-row"><span class="lbl">最新日期</span><span class="val">' + esc(sy.latest || '—') + '</span></div>' +
-      '<div class="hm-row' + (ok ? '' : ' warn') + '"><span class="lbl">缺口</span><span class="val">' +
-      (sy.gaps ? sy.gaps + ' 天未更新' : (sy.todayEmpty ? '今天还没单' : '无')) + '</span></div>' +
-      '<div class="hm-row"><span class="lbl">库内运单</span><span class="val">' + fmtNumShort(sy.rows) + '</span></div>' +
-      '</div></section>';
-  }
-
-  /* ⑦ 存储 */
-  if (j.storage && j.storage.mb) {
-    h += '<section class="hm-sec"><div class="hm-rows">' +
-      '<div class="hm-row"><span class="lbl">数据占用</span><span class="val">' +
-      j.storage.mb + ' MB<em>' + num(j.storage.days) + ' 天 · ' + num(j.storage.waybill) + ' 单</em></span></div>' +
-      '</div></section>';
-  }
+  /* ★★ 2026-12-10（用户「首页主看板，运营主功能」）：
+     质量 / 财务 / 人事 / 待办 / 数据 / 存储 全部搬去运营页。
+     首页只回答一个问题 ——「今天跑得怎么样」。搬运代码见 renderOpsSummary()。 */
 
   box.innerHTML = h;
+  renderOpsSummary(j);
   if (HOME.alerts) { renderAlerts(HOME.alerts); updateAlertBadge(HOME.alerts); }
   loadAtt();
   loadApply();
