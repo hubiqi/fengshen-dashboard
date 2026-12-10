@@ -3817,6 +3817,77 @@ function dutyDur(sec) {
   return (Number(sec) < 0 ? '-' : '') + t;
 }
 
+
+/* ★ 2026-12-10（用户「要做一个进程健康度检测，比如值班预警那入口那里，健康是绿色」）
+   值班预警有没有在真干活，光看"0 人"看不出来 —— 采样线程停了、平台挂了、
+   钉钉推不出去，界面长得一模一样。这里给一个圆点，点一下看详情。 */
+var DUTY_HB = {
+  ok:   { c: '#16a34a', t: '健康', d: '采样正常，数据新鲜' },
+  warn: { c: '#f59e0b', t: '降级', d: '数据偏旧或推送失败' },
+  bad:  { c: '#dc2626', t: '异常', d: '采样失败或数据过期' },
+  idle: { c: '#94a3b8', t: '待机', d: '未开启自动推送，也无人查看' }
+};
+
+function dutyHbHtml(j) {
+  var h = (j && j.health) || {};
+  var st = DUTY_HB[h.state] ? h.state : 'idle';
+  var m = DUTY_HB[st];
+  return '<span class="duty-hb" onclick="event.stopPropagation();dutyHbInfo()" ' +
+    'style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;' +
+    'font-size:11.5px;font-weight:400;color:' + m.c + ';margin-left:8px">' +
+    '<i style="width:7px;height:7px;border-radius:50%;background:' + m.c +
+    ';display:inline-block;' + (st === 'ok' ? 'box-shadow:0 0 0 3px ' + m.c + '22;' : '') +
+    '"></i>' + m.t + '</span>';
+}
+
+
+function dutyHbRecheck() {
+  toast('正在检测…');
+  api('/api/duty?acct=' + q(ACCT) + '&force=1').then(function (j) {
+    if (!j || !j.ok) { toast('检测失败'); return; }
+    DUTY.data = j;
+    renderDutyCard();
+    var b = $('dutyBody');
+    if (b) paintDuty(b);
+    closeApplyModal();
+    dutyHbInfo();
+  }).catch(function () { toast('检测失败'); });
+}
+
+function dutyHbInfo() {
+  var j = DUTY.data || {}, h = j.health || {}, cfg = j.cfg || {};
+  var st = DUTY_HB[h.state] ? h.state : 'idle';
+  var m = DUTY_HB[st];
+  var age = h.snapshotAgeSec;
+  var ageTxt = age == null || age < 0 ? '还没采过'
+    : (age < 60 ? age + ' 秒前' : Math.floor(age / 60) + ' 分钟前');
+  var piv = h.pushAt ? new Date(h.pushAt * 1000).toTimeString().slice(0, 5) : '还没推过';
+  var rows = [
+    ['状态', m.t + ' · ' + (h.why || m.d)],
+    ['最近采样', ageTxt + '（间隔 ' + (h.sampleSec || cfg.sampleSec || 30) + ' 秒）'],
+    ['采样轮次', (h.runs || 0) + ' 轮' + (h.fails ? '，失败 ' + h.fails + ' 次' : '')],
+    ['最近推送', piv + (h.pushCount ? '（累计 ' + h.pushCount + ' 次）' : '')],
+    ['钉钉', h.pushOk === false ? '上次失败：' + (h.pushErr || '未知')
+      : (h.pushOk === true ? '上次成功' : '还没推过')]
+  ];
+  applyModal({
+    head: '<b>值班预警 · 运行状态</b><em>' + esc(new Date().toTimeString().slice(0, 5)) + '</em>',
+    body: '<div style="padding:4px 0 10px;display:flex;align-items:center;gap:8px">' +
+      '<i style="width:10px;height:10px;border-radius:50%;background:' + m.c +
+      ';display:inline-block;box-shadow:0 0 0 4px ' + m.c + '22"></i>' +
+      '<b style="font-size:15px;color:' + m.c + '">' + m.t + '</b>' +
+      '<span style="color:#64748b;font-size:12.5px">' + esc(h.why || m.d) + '</span></div>' +
+      rows.map(function (r) {
+        return '<div class="ap-pr"><span>' + r[0] + '</span><span style="color:#334155;' +
+          'font-size:12.5px;text-align:right">' + esc(String(r[1])) + '</span></div>';
+      }).join('') +
+      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.6"><span></span>' +
+      '<span>判定：快照 ≤3 倍采样间隔=健康；3~10 倍=降级；&gt;10 倍或采样失败=异常</span></div>' +
+      '<div class="ap-actions"><button class="ap-btn" onclick="dutyHbRecheck()">立即检测</button>' +
+      '<button class="ap-btn ghost" onclick="closeApplyModal()">关闭</button></div>'
+  });
+}
+
 function renderDutyCard() {
   var box = $('dutySec');
   if (!box) return;
@@ -3838,6 +3909,7 @@ function renderDutyCard() {
         ('时长 ' + (d.dur || []).length + ' · 单量 ' + (d.order || []).length)) + '</em></span></div>';
   };
   box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>值班预警' +
+    dutyHbHtml(j) +
     '<span class="hint">' + esc(pname) + ' · ' +
     esc(new Date((j.at || 0) * 1000).toTimeString().slice(0, 5)) + '</span></h3>' +
     '<span class="go" onclick="openDuty()">明细 ›</span></div><div class="hm-rows">' +
