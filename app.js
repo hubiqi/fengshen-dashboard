@@ -3898,8 +3898,9 @@ function paintDuty(box) {
   } else {
     h += '<div class="ap-err" style="background:#f8fafc;color:#334155">目标 <b>' +
       dutyDur(d.targetSec) + '</b> / <b>' + (d.orderTarget || 0) + '</b> 单 · 剩余 <b>' +
-      dutyDur(d.remainSec) + '</b> · 排班 <b>' + (d.scheduled || 0) + '</b> 在线 <b>' +
-      (d.online || 0) + '</b><br>阈值 ' + dutyDur(d.thresholdSec) +
+      dutyDur(d.remainSec) + '</b> · ' +
+      (d.scope === 'allday' ? '排全天班' : '本时段排班') + ' <b>' + (d.scheduled || 0) +
+      '</b> · 其中在线 <b>' + (d.online || 0) + '</b><br>阈值 ' + dutyDur(d.thresholdSec) +
       ' · 提前量 ' + dutyDur(d.leadSec) + '</div>';
 
     var dur = d.dur || [], ord = d.order || [];
