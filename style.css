@@ -1396,3 +1396,23 @@ body.lock{overflow:hidden}
 .dt-btns button{padding:9px 18px;border-radius:10px;border:1px solid var(--line);
   background:#fff;font-size:13.5px;cursor:pointer}
 .dt-btns button.primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600}
+
+/* ═══════════ 预警明细弹窗（2026-12-11）
+   首页只留汇总，明细在弹窗里看。弹窗内部可切分类。 */
+.am-tabs{display:flex;gap:6px;margin:0 0 10px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.am-tab{flex:none;border:1px solid var(--line);background:#fff;color:var(--sub);
+  border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:550;cursor:pointer}
+.am-tab b{margin-left:5px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
+.am-tab.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.am-tab.on b{color:#fff}
+.am-list{display:flex;flex-direction:column;gap:8px}
+.am-empty{padding:28px 8px;text-align:center;color:var(--sub);font-size:13px}
+.am-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:12px;padding-top:10px;border-top:1px solid var(--line);
+  font-size:11.5px;color:var(--sub)}
+
+/* 「今日运营状态」卡里的分段小标题 */
+.dsub-head{display:flex;align-items:center;gap:8px;padding:2px 0 8px}
+.dsub-t{font-size:13.5px;font-weight:650;color:var(--fg)}
+.dsub-hint{font-size:11.5px;color:var(--sub)}
+.dsub-head .go{margin-left:auto;font-size:11.5px;color:#1d4ed8;cursor:pointer;white-space:nowrap}

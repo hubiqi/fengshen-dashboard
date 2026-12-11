@@ -2951,11 +2951,6 @@ function alertsShowAll() {
   ALERT_ALL = !ALERT_ALL;
   if (HOME.alerts) renderAlerts(HOME.alerts);
 }
-function warnPick(k) {
-  WARN_F = (WARN_F === k) ? '' : k;
-  if (HOME.alerts) renderAlerts(HOME.alerts);
-}
-
 function setView(v) {
   HOME.view = (v === 'ops') ? 'ops' : 'home';
   document.body.classList.toggle('view-ops', HOME.view === 'ops');
@@ -3150,6 +3145,116 @@ function _money(v) {
 /* ★ 2026-12-05：实时超时预警（T0）。数据来自调度台长轮询，
    服务端每 55 秒刷一次，前端只读缓存 —— 所以这里是"秒回"，
    点「刷新」才会同步跑一次（约 8 秒）。 */
+function alertHhmm(ms) {
+  if (!ms) return '';
+  var d = new Date(ms);
+  return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+}
+/* ★ 2026-12-06（用户要求）：预测标 —— 平台实时预测送达 vs 平台期望送达的差。
+   >8 分钟红（大概率要超）/ 0~8 分钟黄（紧）/ <0 绿（能提前到）。 */
+function alertPdelta(r) {
+  if (!r.predict || !r.promise) return '';
+  var d = (r.predict - r.promise) / 60000;
+  var cls = d > 8 ? 'p-red' : (d >= 0 ? 'p-yel' : 'p-grn');
+  var txt = (d >= 0 ? '+' : '') + d.toFixed(1);
+  return '<em class="pdelta ' + cls + '" title="平台预测比期望送达晚 ' + txt +
+    ' 分钟">预测 ' + txt + ' 分</em>';
+}
+function alertOneCard(r) {
+  // ★ 2026-12-07：用户反馈单（异常盒子）多数是已完成单，
+  //   显示"超时 1238 分"只会误导 —— 它要的是「待处理」，不是超时。
+  var isFb = !!(r.fb && r.fb.length);
+  var isLate = !isFb && r.lateMin != null;
+  var seq = r.seq ? '#' + r.seq : (r.trackingId || '').slice(-6);
+  // ★ 2026-12-07：反馈单的完单时间要带日期 ——
+  //   很多反馈单是昨天/前天的单，只显示 19:53 会让人以为是今天。
+  function alertHhmm2(ms) {
+    if (!ms) return '';
+    var d = new Date(ms), n = new Date();
+    var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth()
+      && d.getDate() === n.getDate();
+    if (sameDay) return hm;
+    var y = new Date(n.getTime() - 86400000);
+    if (d.getFullYear() === y.getFullYear() && d.getMonth() === y.getMonth()
+        && d.getDate() === y.getDate()) return '昨天 ' + hm;
+    return ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + ' ' + hm;
+  }
+  var leftTxt = isFb
+    ? (r.done ? '已完单 ' + alertHhmm2(r.done) : '待处理')
+    : (isLate
+      ? '超时 ' + (r.lateMin < 1 ? '不到1' : Math.round(r.lateMin)) + ' 分'
+      : '剩 ' + (r.leftMin < 1 ? '不到1' : Math.round(r.leftMin)) + ' 分');
+  var DUP = { '即将超时': 1, '已超时': 1, '高价值': 1, 'gjz': 1 };
+  var tags = [];
+  // ★ 2026-12-06：卡点 —— 靠骑手实时位置判断，比任何标签都直接
+  //   shop = 人在店门口却没取到货（催商家）；rider = 还没到店（催骑手）
+  if (r.stuck === 'shop') tags.push('<em class="t-shop">卡在商家</em>');
+  else if (r.stuck === 'rider') tags.push('<em class="t-rider">骑手未到店</em>');
+  else if (r.stuck === 'near') tags.push('<em class="t-near">已到楼下</em>');
+  if (isLate) tags.push('<em class="t-late">已超时</em>');
+  else if (!isFb && r.leftMin != null && r.leftMin <= 15) tags.push('<em class="t-risk">即将超时</em>');
+  // ★ 2026-12-06：报备原因（重写卡片时弄丢了，用户反馈「看不到异常报备的标签」）
+  if (r.report && r.report.length) {
+    r.report.slice(0, 2).forEach(function (x) {
+      var nm = x && x.reason;
+      if (nm && !DUP[nm]) {
+        DUP[nm] = 1;
+        tags.push('<em class="' + (r.blame === 'shop' ? 't-shop' : 't-rkn') + '">' +
+          esc(nm) + '</em>');
+      }
+    });
+  }
+  // ★ 2026-12-07：卡片自带类别标签（急单/催单/取消/异常），
+  //   不筛选时也能一眼看出这单为什么被盯上
+  (r.kinds || []).forEach(function (k) {
+    var KM = { rush: '急单', urge: '催单', cxl: '取消', exc: '异常' };
+    if (KM[k] && !DUP[KM[k]]) {
+      DUP[KM[k]] = 1;
+      tags.push('<em class="t-kind t-kind-' + k + '">' + KM[k] + '</em>');
+    }
+  });
+  // ★ 2026-12-07：异常的中文描述（商户未按时出餐 / 长时间未取餐）优先显示
+  (r.abnWords || []).slice(0, 2).forEach(function (n) {
+    if (!n || DUP[n]) return;
+    DUP[n] = 1;
+    tags.push('<em class="t-abn">' + esc(n) + '</em>');
+  });
+  // ★ 2026-12-07：用户反馈任务的类型（未收到餐 / 餐品洒漏 …）
+  (r.fb || []).slice(0, 2).forEach(function (x) {
+    var nm = x && x.name;
+    if (nm && !DUP[nm]) { DUP[nm] = 1; tags.push('<em class="t-kind t-kind-exc">' + esc(nm) + '</em>'); }
+  });
+  (r.tagNames || []).slice(0, 3).forEach(function (n) {
+    // 过滤内部枚举码（carrier_report_abnormal / meal_out 这种），只显示中文标签
+    if (!n || DUP[n] || /^[a-z_]+$/i.test(n)) return;
+    DUP[n] = 1;
+    tags.push('<em>' + esc(n) + '</em>');
+  });
+  return '<div class="alert-card' + (isLate ? ' late' : '') + '" onclick="openOrder(\'' +
+    esc(r.trackingId) + '\')">' +
+    '<div class="ac-r1">' +
+      (r.teamName ? '<span class="ac-team">' + esc(r.teamName) + '</span>' : '') +
+      '<span class="ac-rider">' + esc(r.knight || '—') + '</span>' +
+      (r.stateTxt ? '<span class="ac-st">' + esc(r.stateTxt) + '</span>' : '') +
+      '<span class="ac-time ' + (isLate ? 'down' : '') + '">' + leftTxt +
+        ((r.promise && !isFb) ? ' <b>' + alertHhmm(r.promise) + '</b>' : '') + '</span>' +
+    '</div>' +
+    '<div class="ac-r2"><span class="ac-seq">' + esc(seq) + '</span> ' +
+      esc(r.shop || '—') + '</div>' +
+    ((r.addr || r.customer) ? '<div class="ac-r3">送 ' +
+      esc(r.addr || r.customer) + '</div>' : '') +
+    '<div class="ac-r4">' +
+      (isFb ? '' : alertPdelta(r)) +
+      (r.distUser != null ? '<span>距顾客 ' + r.distUser.toFixed(1) + 'km</span>' :
+        (r.distShop != null ? '<span>距商家 ' + r.distShop.toFixed(1) + 'km</span>' : '')) +
+      (r.usedMin != null ? '<span>用时 ' + r.usedMin + ' 分</span>' : '') +
+      (r.back !== '' && r.back != null ? '<span>背单 ' + esc(String(r.back)) +
+        (Number(r.maxLoad) > 0 ? '/' + esc(String(r.maxLoad)) : '') + '</span>' : '') +
+      (tags.length ? '<span class="ac-tags">' + tags.join('') + '</span>' : '') +
+    '</div></div>';
+}
+
 function renderAlerts(a) {
   var host = document.getElementById('hmAlerts');
   if (!host) return;
@@ -3198,124 +3303,20 @@ function renderAlerts(a) {
   /* ★ 2026-12-06（用户「你就按照原版显示呀」）：
      照调度台异常单卡片的结构来 —— 单号 / 商家 / 收货地址 / 状态 / 用时 /
      背单 / 标签，而不是只给一个骑手名 + 19 位运单号。 */
-  function hhmm(ms) {
-    if (!ms) return '';
-    var d = new Date(ms);
-    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-  }
-  /* ★ 2026-12-06（用户要求）：预测标 —— 平台实时预测送达 vs 平台期望送达的差。
-     >8 分钟红（大概率要超）/ 0~8 分钟黄（紧）/ <0 绿（能提前到）。 */
-  function pdelta(r) {
-    if (!r.predict || !r.promise) return '';
-    var d = (r.predict - r.promise) / 60000;
-    var cls = d > 8 ? 'p-red' : (d >= 0 ? 'p-yel' : 'p-grn');
-    var txt = (d >= 0 ? '+' : '') + d.toFixed(1);
-    return '<em class="pdelta ' + cls + '" title="平台预测比期望送达晚 ' + txt +
-      ' 分钟">预测 ' + txt + ' 分</em>';
-  }
-  function oneCard(r) {
-    // ★ 2026-12-07：用户反馈单（异常盒子）多数是已完成单，
-    //   显示"超时 1238 分"只会误导 —— 它要的是「待处理」，不是超时。
-    var isFb = !!(r.fb && r.fb.length);
-    var isLate = !isFb && r.lateMin != null;
-    var seq = r.seq ? '#' + r.seq : (r.trackingId || '').slice(-6);
-    // ★ 2026-12-07：反馈单的完单时间要带日期 ——
-    //   很多反馈单是昨天/前天的单，只显示 19:53 会让人以为是今天。
-    function hhmm2(ms) {
-      if (!ms) return '';
-      var d = new Date(ms), n = new Date();
-      var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-      var sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth()
-        && d.getDate() === n.getDate();
-      if (sameDay) return hm;
-      var y = new Date(n.getTime() - 86400000);
-      if (d.getFullYear() === y.getFullYear() && d.getMonth() === y.getMonth()
-          && d.getDate() === y.getDate()) return '昨天 ' + hm;
-      return ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + ' ' + hm;
-    }
-    var leftTxt = isFb
-      ? (r.done ? '已完单 ' + hhmm2(r.done) : '待处理')
-      : (isLate
-        ? '超时 ' + (r.lateMin < 1 ? '不到1' : Math.round(r.lateMin)) + ' 分'
-        : '剩 ' + (r.leftMin < 1 ? '不到1' : Math.round(r.leftMin)) + ' 分');
-    var DUP = { '即将超时': 1, '已超时': 1, '高价值': 1, 'gjz': 1 };
-    var tags = [];
-    // ★ 2026-12-06：卡点 —— 靠骑手实时位置判断，比任何标签都直接
-    //   shop = 人在店门口却没取到货（催商家）；rider = 还没到店（催骑手）
-    if (r.stuck === 'shop') tags.push('<em class="t-shop">卡在商家</em>');
-    else if (r.stuck === 'rider') tags.push('<em class="t-rider">骑手未到店</em>');
-    else if (r.stuck === 'near') tags.push('<em class="t-near">已到楼下</em>');
-    if (isLate) tags.push('<em class="t-late">已超时</em>');
-    else if (!isFb && r.leftMin != null && r.leftMin <= 15) tags.push('<em class="t-risk">即将超时</em>');
-    // ★ 2026-12-06：报备原因（重写卡片时弄丢了，用户反馈「看不到异常报备的标签」）
-    if (r.report && r.report.length) {
-      r.report.slice(0, 2).forEach(function (x) {
-        var nm = x && x.reason;
-        if (nm && !DUP[nm]) {
-          DUP[nm] = 1;
-          tags.push('<em class="' + (r.blame === 'shop' ? 't-shop' : 't-rkn') + '">' +
-            esc(nm) + '</em>');
-        }
-      });
-    }
-    // ★ 2026-12-07：卡片自带类别标签（急单/催单/取消/异常），
-    //   不筛选时也能一眼看出这单为什么被盯上
-    (r.kinds || []).forEach(function (k) {
-      var KM = { rush: '急单', urge: '催单', cxl: '取消', exc: '异常' };
-      if (KM[k] && !DUP[KM[k]]) {
-        DUP[KM[k]] = 1;
-        tags.push('<em class="t-kind t-kind-' + k + '">' + KM[k] + '</em>');
-      }
-    });
-    // ★ 2026-12-07：异常的中文描述（商户未按时出餐 / 长时间未取餐）优先显示
-    (r.abnWords || []).slice(0, 2).forEach(function (n) {
-      if (!n || DUP[n]) return;
-      DUP[n] = 1;
-      tags.push('<em class="t-abn">' + esc(n) + '</em>');
-    });
-    // ★ 2026-12-07：用户反馈任务的类型（未收到餐 / 餐品洒漏 …）
-    (r.fb || []).slice(0, 2).forEach(function (x) {
-      var nm = x && x.name;
-      if (nm && !DUP[nm]) { DUP[nm] = 1; tags.push('<em class="t-kind t-kind-exc">' + esc(nm) + '</em>'); }
-    });
-    (r.tagNames || []).slice(0, 3).forEach(function (n) {
-      // 过滤内部枚举码（carrier_report_abnormal / meal_out 这种），只显示中文标签
-      if (!n || DUP[n] || /^[a-z_]+$/i.test(n)) return;
-      DUP[n] = 1;
-      tags.push('<em>' + esc(n) + '</em>');
-    });
-    return '<div class="alert-card' + (isLate ? ' late' : '') + '" onclick="openOrder(\'' +
-      esc(r.trackingId) + '\')">' +
-      '<div class="ac-r1">' +
-        (r.teamName ? '<span class="ac-team">' + esc(r.teamName) + '</span>' : '') +
-        '<span class="ac-rider">' + esc(r.knight || '—') + '</span>' +
-        (r.stateTxt ? '<span class="ac-st">' + esc(r.stateTxt) + '</span>' : '') +
-        '<span class="ac-time ' + (isLate ? 'down' : '') + '">' + leftTxt +
-          ((r.promise && !isFb) ? ' <b>' + hhmm(r.promise) + '</b>' : '') + '</span>' +
-      '</div>' +
-      '<div class="ac-r2"><span class="ac-seq">' + esc(seq) + '</span> ' +
-        esc(r.shop || '—') + '</div>' +
-      ((r.addr || r.customer) ? '<div class="ac-r3">送 ' +
-        esc(r.addr || r.customer) + '</div>' : '') +
-      '<div class="ac-r4">' +
-        (isFb ? '' : pdelta(r)) +
-        (r.distUser != null ? '<span>距顾客 ' + r.distUser.toFixed(1) + 'km</span>' :
-          (r.distShop != null ? '<span>距商家 ' + r.distShop.toFixed(1) + 'km</span>' : '')) +
-        (r.usedMin != null ? '<span>用时 ' + r.usedMin + ' 分</span>' : '') +
-        (r.back !== '' && r.back != null ? '<span>背单 ' + esc(String(r.back)) +
-          (Number(r.maxLoad) > 0 ? '/' + esc(String(r.maxLoad)) : '') + '</span>' : '') +
-        (tags.length ? '<span class="ac-tags">' + tags.join('') + '</span>' : '') +
-      '</div></div>';
-  }
+/* 预警单：按分类筛选 + 排序（首页汇总和明细弹窗共用同一份口径）
+   ★ 2026-12-11（用户「点击对应的分类再弹窗显示骑手明细」）：
+     原来筛选和渲染都埋在 renderAlerts 里，弹窗没法复用。抽出来。 */
+function alertPick(a, key) {
+  if (!a || a.ok === false) return [];
   /* ★ 2026-12-07（用户「只要这其中预警单」）：
      预警列表【只列这四类单】—— 催单 / 取消 / 急单 / 异常，
      不再把"单纯快超时"的单也铺出来。纯超时信息仍体现在卡片上的「超时 N 分」。
      点徽章 = 再按某一类过滤；不点 = 四类全列。 */
-  var all = risk.concat(a.warnList || []).filter(function (r) {
+  var all = (a.risk || []).concat(a.warnList || []).filter(function (r) {
     return (r.kinds || []).length;
   });
-  var shown = WARN_F ? all.filter(function (r) {
-    return (r.kinds || []).indexOf(WARN_F) >= 0;
+  var shown = key ? all.filter(function (r) {
+    return (r.kinds || []).indexOf(key) >= 0;
   }) : all.slice();
   /* ★ 2026-12-10（用户「异常单明细的排序要时间最晚的显示最上面」）：
      已完成的单（异常/反馈单，r.fb 非空）按完成时间【倒序】，最新的在最上面；
@@ -3333,29 +3334,90 @@ function renderAlerts(a) {
     var lx = x.lateMin != null ? 0 : 1, ly = y.lateMin != null ? 0 : 1;
     if (lx !== ly) return lx - ly;
     return (x.leftMin == null ? 9999 : x.leftMin) - (y.leftMin == null ? 9999 : y.leftMin);
-  });
-  var rows = (ALERT_ALL ? shown : shown.slice(0, 4)).map(oneCard).join('');
-  if (!shown.length) {
-    var KN = { urge: '催单', cxl: '取消', rush: '急单', exc: '异常' };
-    rows = '<div class="hm-row"><span class="lbl">' +
-      (WARN_F ? (KN[WARN_F] + '：当前在途暂无')
-              : '当前没有催单 / 取消 / 急单 / 异常单') +
-      '</span><span class="val">正常</span></div>';
-  }
-  host.innerHTML = '<section class="hm-sec">' + head + statHtml +
-    rows +
-    (shown.length > 4 && !ALERT_ALL
-      ? '<div class="hm-row more" onclick="alertsShowAll()"><span class="lbl">其余 ' +
-        (shown.length - 4) + ' 单</span><span class="val">展开全部 ›</span></div>'
-      : (ALERT_ALL && shown.length > 4
-        ? '<div class="hm-row more" onclick="alertsShowAll()"><span class="lbl">共 ' +
-          shown.length + ' 单</span><span class="val">收起 ‹</span></div>'
-        : '')) +
-    ((a.failed || []).length ? '<div class="ac-fail">' +
-      a.failed.map(function (f) { return esc(f.name || f.team); }).join('、') +
-      ' 本次取数失败，该站数据可能缺漏</div>' : '') +
-    '<div class="ac-foot" onclick="alertsForce()">刷新看最新</div></section>';
+  });  return shown;
 }
+
+  /* ★★ 2026-12-11（用户「实时超时只要显示汇总然后合并到今日运营状态，
+     点击对应的分类再弹窗显示骑手明细」）：
+     首页只留 标题 + 四分类计数 + 一行状态；明细全部收进 warnPick() 的弹窗，
+     首页少占两屏、信息一点没少。 */
+  var shown = alertPick(a, WARN_F);      // 汇总的「待处理 N 单」也走同一份口径
+  var _cnt = shown.length, _lateN = 0;
+  for (var _i = 0; _i < shown.length; _i++) {
+    var _r = shown[_i];
+    if (!(_r.fb && _r.fb.length) && _r.lateMin != null) _lateN++;
+  }
+  var statusLbl = _cnt
+    ? '待处理 <b>' + _cnt + '</b> 单' +
+      (_lateN ? ' · 已超时 <b class="bad">' + _lateN + '</b>' : '')
+    : (a.total ? '全部准时，无超时风险' : (a.msg || '暂无在途订单'));
+  host.innerHTML =
+    '<div class="dsub-head">' +
+      '<span class="dsub-t">实时超时预警' + hmDot('alerts') + '</span>' +
+      '<span class="dsub-hint">' +
+        ((a.failed || []).length
+          ? '<b style="color:#b35a00">' + a.failed.map(function (f) {
+              return esc(f.name || f.team); }).join('/') + ' 取数失败</b>'
+          : (a.total || 0) + ' 单在途') +
+      '</span>' +
+      '<span class="go" onclick="alertsForce()">立即更新</span>' +
+    '</div>' +
+    statHtml +
+    '<div class="hm-row"><span class="lbl">' + statusLbl + '</span>' +
+      (_cnt ? '<span class="val go" onclick="warnPick(\'\')">看明细 ›</span>'
+            : '<span class="val">正常</span>') +
+    '</div>';
+}
+
+/* ★ 2026-12-11（用户「点击对应的分类再弹窗显示骑手明细」）：
+   四分类徽章 → 弹窗列出该类的单；点「看明细」= 全部。
+   弹窗里还能继续切分类，不用关掉再点。 */
+function warnPick(k) {
+  WARN_F = (WARN_F === k) ? '' : (k || '');
+  openAlertModal(WARN_F);
+}
+
+function openAlertModal(key) {
+  var a = HOME.alerts;
+  if (!a || a.ok === false) {
+    toast('预警数据还没准备好，点「立即更新」重试');
+    return;
+  }
+  var KN = { urge: '催单', cxl: '取消', rush: '急单', exc: '异常' };
+  var list = alertPick(a, key);
+  /* ★ 2026-12-11：tab 上的数字改成【实际能列出来的单数】，不用平台的
+     warn 计数 —— 两者口径不同（平台是把「异常」按报备类型数，
+     一条单可能既在异常又在急单里），数字对不上会让人以为丢单。 */
+  var tabs = [['', '全部', alertPick(a, '').length]]
+    .concat(['urge', 'cxl', 'rush', 'exc'].map(function (k) {
+      return [k, KN[k], alertPick(a, k).length];
+    }));
+  var tabHtml = '<div class="am-tabs">' + tabs.map(function (t) {
+    return '<button class="am-tab' + ((key || '') === t[0] ? ' on' : '') +
+      '" onclick="alertModalTab(\'' + t[0] + '\')">' + t[1] +
+      '<b>' + t[2] + '</b></button>';
+  }).join('') + '</div>';
+  var body;
+  if (!list.length) {
+    body = '<div class="am-empty">' + (key ? (KN[key] + '：当前在途暂无') : '当前没有催单 / 取消 / 急单 / 异常单') + '</div>';
+  } else {
+    body = '<div class="am-list">' + list.map(alertOneCard).join('') + '</div>';
+  }
+  applyModal({
+    head: '实时超时预警 · ' + (list.length) + ' 单',
+    body: tabHtml + '<div id="amAlertBody">' + body + '</div>' +
+      '<div class="am-foot"><span>' + ((a.total || 0) + ' 单在途 · ' +
+        ((a.failed || []).length ? a.failed.length + ' 站取数失败' : '全部站点正常')) +
+      '</span><button class="ap-btn ghost" onclick="alertsForce();setTimeout(function(){openAlertModal(\'' +
+        (key || '') + '\')},1200)">刷新</button></div>'
+  });
+}
+
+function alertModalTab(k) {
+  WARN_F = k || '';
+  openAlertModal(WARN_F);
+}
+
 
 function alertsForce() {
   var host = document.getElementById('hmAlerts');
@@ -5045,15 +5107,17 @@ function renderHome(j) {
        单量从「两个数字」变成「进度条 + 三条累计曲线 + 落后多少单」。 */
   h += '<div id="dashMain"></div>';
 
-  /* ① 实时超时预警（操作型最紧急，紧跟主视觉） */
-  h += '<div id="hmAlerts"></div>';
 
   /* ① 今日运营状态：出勤 / 值班 / 审批 收进【同一张卡】，用分隔线切开。
      ★ 2026-12-10（用户「能合并显示的合并」）：原来是三张独立的卡，
        每张都有标题、留白、边框，一屏只放得下两张，真正要紧的「今天几单」被挤下去。 */
+  /* ★ 2026-12-11（用户「实时超时只要显示汇总然后合并到今日运营状态」）：
+     预警从独立卡片变成这张卡的第一段 —— 它是最紧急的，放最上面。
+     明细收进点分类后的弹窗。 */
   h += '<section class="hm-sec dash-merged">' +
     '<div class="hm-head"><h3>今日运营状态' +
-    '<span class="hint">出勤 · 值班预警 · 小休审批</span></h3></div>' +
+    '<span class="hint">实时预警 · 出勤 · 值班 · 小休审批</span></h3></div>' +
+    '<div id="hmAlerts" class="dash-sub"></div>' +
     '<div id="attSec" class="dash-sub"></div>' +
     '<div id="dutySec" class="dash-sub"></div>' +
     '<div id="applySec" class="dash-sub"></div>' +
