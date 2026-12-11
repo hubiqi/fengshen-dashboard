@@ -4213,6 +4213,15 @@ function dutyRefreshSec() {
   return v;
 }
 
+/* ★ 2026-12-11（用户「我设了四个不同间隔，怎么只显示 10 分钟」）：
+   状态行原来读的是早就废弃的 auto.everyMin（写死 10），四类间隔真正生效的是
+   cfg.push.curDur/curOrder/dayDur/dayOrder。这里按真实配置拼出来。 */
+function dutyPushIv(cfg) {
+  var p = (cfg || {}).push || {};
+  return '时段时长 ' + (p.curDur || 10) + ' / 时段完单 ' + (p.curOrder || 10) +
+    ' / 全天时长 ' + (p.dayDur || 30) + ' / 全天完单 ' + (p.dayOrder || 30) + ' 分钟';
+}
+
 function dutyRestartTimer() {
   if (DUTY.timer) { clearInterval(DUTY.timer); DUTY.timer = null; }
   DUTY.timer = setInterval(function () {
@@ -4307,7 +4316,7 @@ function paintDuty(box) {
     '<button class="ap-btn ghost" onclick="loadDuty();toast(\'重新扫描中…\')">重新扫描</button></div>';
   h += '<div class="ap-empty" style="text-align:left;line-height:1.7">' +
     (ding.webhook ? '钉钉已配置' : '⚠ 钉钉未配置，点「设置」填 webhook') +
-    ' · 自动推送' + (auto.enabled ? '开着（每 ' + (auto.everyMin || 10) + ' 分钟）' : '关着') + '</div>';
+    ' · 自动推送' + (auto.enabled ? '开着（' + dutyPushIv(cfg) + '；新触发立即推）' : '关着') + '</div>';
 
   box.innerHTML = h;
   box.scrollTop = sc;
@@ -4461,7 +4470,7 @@ function openDutyCfg() {
       '<div class="ap-pr"><span>启用</span><select id="duAuto">' +
       '<option value=""' + (auto.enabled ? '' : ' selected') + '>关闭</option>' +
       '<option value="1"' + (auto.enabled ? ' selected' : '') + '>开启</option></select></div>' +
-      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span><span>间隔由上面四类各自决定</span></div>' +
+      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span><span>有骑手刚进预警 → 立刻推一次；同一批人还在预警里，就按上面各自的间隔重复提醒</span></div>' +
       '<div class="ap-actions"><button class="ap-btn" onclick="dutySaveCfg()">保存</button>' +
       '<button class="ap-btn ghost" onclick="openDuty()">取消</button></div>'
   });
