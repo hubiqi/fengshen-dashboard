@@ -4292,6 +4292,7 @@ function paintDuty(box) {
         '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
         '<div class="ap-i2"><b class="ap-facts">有效 ' + dutyDur(x.valid) + ' / 目标 ' +
         dutyDur(x.target) + ' · 冗余 <b style="color:#c2410c">' + dutyDur(x.redundant) + '</b>' +
+        ' ｜ 在途 ' + (x.road || 0) + ' 单'+
         (x.why ? '<span style="color:#94a3b8"> ｜ ' + esc(x.why) + '</span>' : '') +
         ' ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
     }).join('') || '<div class="ap-empty">没有时长预警</div>';
@@ -4304,8 +4305,10 @@ function paintDuty(box) {
         '<div class="ap-i2"><b class="ap-facts">' +
         /* ★ 2026-12-10（用户「订单预警要加上配送中的单量再判断够不够」）：
            只看完单会低估。手上压着 2 单在送的人，实际差多少要算上在途。 */
-        (x.bo ? '完单 ' + x.orders + ' + 在途 ' + x.bo + ' = ' + x.eff + ' / ' + x.orderTarget
-              : '完单 ' + x.orders + ' / ' + x.orderTarget) +
+        /* ★ 2026-12-11（用户「可以写成 完单 3+1/5，在途包括待到店和待取餐」）：
+           在途 = 调度台在途单（待分配/待到店/待取货/配送中），后端算好放 x.road。
+           始终写出 +N，在途为 0 也写，免得看不出到底算没算。 */
+        '完单 ' + x.orders + '+' + (x.road || 0) + '/' + x.orderTarget +
         ' · 差 <b style="color:#c2410c">' + x.gap + '</b> 单</b> ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
     }).join('') || '<div class="ap-empty">没有单量预警</div>';
   }
