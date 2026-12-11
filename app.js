@@ -4238,6 +4238,26 @@ function dutyTab(t) {
 
 /* ★ 2026-12-10（用户「点明细能直接打电话」）：有手机号就做成 tel: 链接。
    手机号来自后端 rider_mobile 表（每天从员工管理同步一次）。 */
+/* ★ 2026-12-11（用户「站点名优化，只有 xx站，去掉 xx区、xx市之前的内容」）：
+   手机上看明细，站点列太长会把后面的数字挤出屏幕。
+   「福州台江区茶亭站」→「茶亭站」，「福州福清市福清万达站」→「福清万达站」。 */
+function dutySite(v) {
+  var raw = String(v || '');
+  var s = raw.replace(/-UB$/, '');
+  var cities = ['福州', '厦门', '泉州', '莆田', '宁德', '南平', '三明', '龙岩', '漳州'];
+  for (var i = 0; i < cities.length; i++) {
+    if (s.indexOf(cities[i]) === 0) { s = s.slice(cities[i].length); break; }
+  }
+  for (var j = 0; j < s.length; j++) {
+    var c = s.charAt(j);
+    if (c === '市' || c === '区' || c === '县') {
+      if (j + 1 < s.length) s = s.slice(j + 1);
+      break;
+    }
+  }
+  return s || raw;
+}
+
 function dutyName(x) {
   var nm = esc(x.name || '');
   var mob = String(x.mobile || '').trim();
@@ -4288,10 +4308,13 @@ function paintDuty(box) {
     h += '<div class="ap-sec">时长不够<em style="font-weight:400;color:#94a3b8">（离线或时长停滞，按现状干不满）</em></div>';
     h += dur.map(function (x) {
       return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
-        '<em>' + esc(String(x.site || '').replace(/-UB$/, '')) + '</em>' +
-        '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
+        '<em>' + esc(dutySite(x.site)) + '</em>' +
+        '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span>' +
+        /* ★ 2026-12-11（用户「时长预警把冗余放名字旁边」）：手机上先看到差多少 */
+        '<span style="color:#c2410c;font-weight:600;font-size:12px"> ' +
+        dutyDur(x.redundant) + '</span></div>' +
         '<div class="ap-i2"><b class="ap-facts">有效 ' + dutyDur(x.valid) + ' / 目标 ' +
-        dutyDur(x.target) + ' · 冗余 <b style="color:#c2410c">' + dutyDur(x.redundant) + '</b>' +
+        dutyDur(x.target) +
         ' ｜ 在途 ' + (x.road || 0) + ' 单'+
         (x.why ? '<span style="color:#94a3b8"> ｜ ' + esc(x.why) + '</span>' : '') +
         ' ｜ 剩余 ' + dutyDur(x.remain) + '</div></div>';
@@ -4300,7 +4323,7 @@ function paintDuty(box) {
     h += '<div class="ap-sec">单量不够<em style="font-weight:400;color:#94a3b8">（完单+在途也不够，剩余时间内补不齐）</em></div>';
     h += ord.map(function (x) {
       return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
-        '<em>' + esc(String(x.site || '').replace(/-UB$/, '')) + '</em>' +
+        '<em>' + esc(dutySite(x.site)) + '</em>' +
         '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span></div>' +
         '<div class="ap-i2"><b class="ap-facts">' +
         /* ★ 2026-12-10（用户「订单预警要加上配送中的单量再判断够不够」）：
