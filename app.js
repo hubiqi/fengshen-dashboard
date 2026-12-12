@@ -4342,7 +4342,10 @@ function paintDuty(box) {
     '<button class="ap-btn ghost" onclick="loadDuty();toast(\'重新扫描中…\')">重新扫描</button></div>';
   h += '<div class="ap-empty" style="text-align:left;line-height:1.7">' +
     (ding.webhook ? '钉钉已配置' : '⚠ 钉钉未配置，点「设置」填 webhook') +
-    ' · 自动推送' + (auto.enabled ? '开着（' + dutyPushIv(cfg) + '；新触发立即推）' : '关着') + '</div>';
+    ' · 自动推送' + (auto.enabled ? '开着（' + dutyPushIv(cfg) + '；新触发立即推）' : '关着') +
+    ' · ' + ((cfg.cli || {}).enabled
+      ? ('出口：钉钉CLI卡片，保留最近 ' + ((cfg.cli || {}).keep || 3) + ' 条')
+      : '出口：群机器人') + '</div>';
 
   box.innerHTML = h;
   box.scrollTop = sc;
@@ -4487,6 +4490,21 @@ function openDutyCfg() {
       '<option value=""' + (cfg.atEnabled === false ? ' selected' : '') + '>关闭</option>' +
       '<option value="1"' + (cfg.atEnabled === false ? '' : ' selected') + '>开启</option></select></div>' +
       '<div id="duLeaders">' + dutyLeadersHtml(cfg) + '</div>' +
+      /* ★ 2026-12-12（用户「钉钉机器人或 dws 可以在前端加个开关」）：
+         webhook 机器人发的消息钉钉没有撤回接口；走 CLI 用本人身份发卡片才能
+         「只留最近 N 条」，而且每张新卡自然落在群最下面（最新位置）。 */
+      '<div class="ap-sec">推送通道</div>' +
+      '<div class="ap-pr"><span>用哪个发</span><select id="duCliEn">' +
+      '<option value=""' + ((cfg.cli || {}).enabled ? '' : ' selected') + '>群机器人（webhook）</option>' +
+      '<option value="1"' + ((cfg.cli || {}).enabled ? ' selected' : '') + '>钉钉 CLI · 本人身份（卡片）</option>' +
+      '</select></div>' +
+      '<div class="ap-pr"><span>群会话 ID</span><input id="duCliGroup" type="text" value="' +
+      esc((cfg.cli || {}).group || '') + '" placeholder="cidXXXXXXXX=="></div>' +
+      '<div class="ap-pr"><span>保留最近</span><input id="duCliKeep" type="number" min="1" max="20" value="' +
+      ((cfg.cli || {}).keep || 3) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">条（更早的自动撤回）</em></div>' +
+      '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span>' +
+      '<span>卡片方式：每轮预警发一张新卡片（所以永远在群最底部），' +
+      '超出保留条数的旧卡片自动撤回。@ 负责人用 openDingTalkId，规则同上</span></div>' +
       '<div class="ap-sec">钉钉群机器人</div>' +
       '<div class="ap-pr"><span>webhook</span><input id="duWeb" type="text" value="' +
       esc(ding.webhook || '') + '" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..."></div>' +
@@ -4532,6 +4550,12 @@ function dutySaveCfg() {
       dayOrder: Math.max(1, Number(g('duPushDO')) || 30)
     },
     ding: { webhook: g('duWeb').trim(), secret: g('duSec').trim() },
+    cli: {
+      enabled: g('duCliEn') === '1',
+      group: g('duCliGroup').trim(),
+      keep: Math.min(20, Math.max(1, Number(g('duCliKeep')) || 3)),
+      card: true
+    },
     auto: { enabled: !!g('duAuto') }
   };
   api('/api/duty/config', { method: 'POST',
