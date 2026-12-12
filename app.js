@@ -4311,6 +4311,8 @@ function paintDuty(box) {
       return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
         '<em>' + esc(dutySite(x.site)) + '</em>' +
         '<span class="' + (x.online ? 'ap-skip' : 'ap-no') + '">' + esc(x.statusText) + '</span>' +
+        /* ★ 2026-12-12（用户「有违规就在站点*骑手那一列写违规」）：网页明细同步标出来 */
+        (x.punish ? '<span style="color:#b91c1c;font-weight:700;font-size:12px;margin-left:4px">违规</span>' : '') +
         /* ★ 2026-12-11（用户「时长预警把冗余放名字旁边」）：手机上先看到差多少 */
         '<span style="color:#c2410c;font-weight:600;font-size:12px"> ' +
         dutyDur(x.redundant) + '</span></div>' +
