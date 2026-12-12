@@ -4344,7 +4344,7 @@ function paintDuty(box) {
     (ding.webhook ? '钉钉已配置' : '⚠ 钉钉未配置，点「设置」填 webhook') +
     ' · 自动推送' + (auto.enabled ? '开着（' + dutyPushIv(cfg) + '；新触发立即推）' : '关着') +
     ' · ' + ((cfg.cli || {}).enabled
-      ? ('出口：钉钉CLI卡片，保留最近 ' + ((cfg.cli || {}).keep || 3) + ' 条')
+      ? '出口：钉钉CLI卡片（一张卡片原地刷新，被覆盖才重发）'
       : '出口：群机器人') + '</div>';
 
   box.innerHTML = h;
@@ -4500,11 +4500,10 @@ function openDutyCfg() {
       '</select></div>' +
       '<div class="ap-pr"><span>群会话 ID</span><input id="duCliGroup" type="text" value="' +
       esc((cfg.cli || {}).group || '') + '" placeholder="cidXXXXXXXX=="></div>' +
-      '<div class="ap-pr"><span>保留最近</span><input id="duCliKeep" type="number" min="1" max="20" value="' +
-      ((cfg.cli || {}).keep || 3) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">条（更早的自动撤回）</em></div>' +
       '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span>' +
-      '<span>卡片方式：每轮预警发一张新卡片（所以永远在群最底部），' +
-      '超出保留条数的旧卡片自动撤回。@ 负责人用 openDingTalkId，规则同上</span></div>' +
+      '<span>卡片方式：时长/单量合并成<b>一张</b>卡片，每次预警<b>原地刷新</b>（群里不新增消息）；' +
+      '只有这张卡片被别人的消息压下去（不再是群最新一条）时，下一次才重新发一张，' +
+      '并撤回更早的预警卡片。@ 负责人用 openDingTalkId</span></div>' +
       '<div class="ap-sec">钉钉群机器人</div>' +
       '<div class="ap-pr"><span>webhook</span><input id="duWeb" type="text" value="' +
       esc(ding.webhook || '') + '" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..."></div>' +
@@ -4553,7 +4552,7 @@ function dutySaveCfg() {
     cli: {
       enabled: g('duCliEn') === '1',
       group: g('duCliGroup').trim(),
-      keep: Math.min(20, Math.max(1, Number(g('duCliKeep')) || 3)),
+      keep: 1,                      /* ★ 2026-12-12：卡片只保留最新一张 */
       card: true
     },
     auto: { enabled: !!g('duAuto') }
