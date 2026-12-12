@@ -3255,6 +3255,40 @@ function alertOneCard(r) {
     '</div></div>';
 }
 
+/* 预警单：按分类筛选 + 排序（首页汇总和明细弹窗共用同一份口径）
+   ★ 2026-12-11（用户「点击对应的分类再弹窗显示骑手明细」）：
+     原来筛选和渲染都埋在 renderAlerts 里，弹窗没法复用。抽出来。 */
+function alertPick(a, key) {
+  if (!a || a.ok === false) return [];
+  /* ★ 2026-12-07（用户「只要这其中预警单」）：
+     预警列表【只列这四类单】—— 催单 / 取消 / 急单 / 异常，
+     不再把"单纯快超时"的单也铺出来。纯超时信息仍体现在卡片上的「超时 N 分」。
+     点徽章 = 再按某一类过滤；不点 = 四类全列。 */
+  var all = (a.risk || []).concat(a.warnList || []).filter(function (r) {
+    return (r.kinds || []).length;
+  });
+  var shown = key ? all.filter(function (r) {
+    return (r.kinds || []).indexOf(key) >= 0;
+  }) : all.slice();
+  /* ★ 2026-12-10（用户「异常单明细的排序要时间最晚的显示最上面」）：
+     已完成的单（异常/反馈单，r.fb 非空）按完成时间【倒序】，最新的在最上面；
+     在途单的排序完全不变（先超时、再按剩余时间）。两组之间仍是「在途在前」。 */
+  function _tsOf(r) {
+    if (r.done) return r.done;
+    if (r.promise) return r.promise;
+    if (r.leftMin != null) return Date.now() + r.leftMin * 60000;
+    return 0;
+  }
+  shown.sort(function (x, y) {
+    var xf = !!(x.fb && x.fb.length), yf = !!(y.fb && y.fb.length);
+    if (xf !== yf) return xf ? 1 : -1;
+    if (xf) return _tsOf(y) - _tsOf(x);
+    var lx = x.lateMin != null ? 0 : 1, ly = y.lateMin != null ? 0 : 1;
+    if (lx !== ly) return lx - ly;
+    return (x.leftMin == null ? 9999 : x.leftMin) - (y.leftMin == null ? 9999 : y.leftMin);
+  });  return shown;
+}
+
 function renderAlerts(a) {
   var host = document.getElementById('hmAlerts');
   if (!host) return;
@@ -3303,39 +3337,6 @@ function renderAlerts(a) {
   /* ★ 2026-12-06（用户「你就按照原版显示呀」）：
      照调度台异常单卡片的结构来 —— 单号 / 商家 / 收货地址 / 状态 / 用时 /
      背单 / 标签，而不是只给一个骑手名 + 19 位运单号。 */
-/* 预警单：按分类筛选 + 排序（首页汇总和明细弹窗共用同一份口径）
-   ★ 2026-12-11（用户「点击对应的分类再弹窗显示骑手明细」）：
-     原来筛选和渲染都埋在 renderAlerts 里，弹窗没法复用。抽出来。 */
-function alertPick(a, key) {
-  if (!a || a.ok === false) return [];
-  /* ★ 2026-12-07（用户「只要这其中预警单」）：
-     预警列表【只列这四类单】—— 催单 / 取消 / 急单 / 异常，
-     不再把"单纯快超时"的单也铺出来。纯超时信息仍体现在卡片上的「超时 N 分」。
-     点徽章 = 再按某一类过滤；不点 = 四类全列。 */
-  var all = (a.risk || []).concat(a.warnList || []).filter(function (r) {
-    return (r.kinds || []).length;
-  });
-  var shown = key ? all.filter(function (r) {
-    return (r.kinds || []).indexOf(key) >= 0;
-  }) : all.slice();
-  /* ★ 2026-12-10（用户「异常单明细的排序要时间最晚的显示最上面」）：
-     已完成的单（异常/反馈单，r.fb 非空）按完成时间【倒序】，最新的在最上面；
-     在途单的排序完全不变（先超时、再按剩余时间）。两组之间仍是「在途在前」。 */
-  function _tsOf(r) {
-    if (r.done) return r.done;
-    if (r.promise) return r.promise;
-    if (r.leftMin != null) return Date.now() + r.leftMin * 60000;
-    return 0;
-  }
-  shown.sort(function (x, y) {
-    var xf = !!(x.fb && x.fb.length), yf = !!(y.fb && y.fb.length);
-    if (xf !== yf) return xf ? 1 : -1;
-    if (xf) return _tsOf(y) - _tsOf(x);
-    var lx = x.lateMin != null ? 0 : 1, ly = y.lateMin != null ? 0 : 1;
-    if (lx !== ly) return lx - ly;
-    return (x.leftMin == null ? 9999 : x.leftMin) - (y.leftMin == null ? 9999 : y.leftMin);
-  });  return shown;
-}
 
   /* ★★ 2026-12-11（用户「实时超时只要显示汇总然后合并到今日运营状态，
      点击对应的分类再弹窗显示骑手明细」）：
