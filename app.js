@@ -4450,6 +4450,60 @@ function dutyPaintLds() {
   if (host) host.innerHTML = dutyLeadersHtml(DUTY.data && DUTY.data.cfg);
 }
 
+// ── 时段目标（来自平台「时段设置 → 生效中方案」）──────────────────────
+// ★ 2026-12-13（用户「点击时段设置，点击生效中方案，就可以获取所有时段的目标值了」）：
+//   目标值不再写死在前端/后端常量里，统一由后端 shift_target 每 30 分钟同步，
+//   这里只做展示 + 手动刷新。
+var DUTY_TGT = null;
+
+function dutyTgtHtml() {
+  if (!DUTY_TGT) {
+    return '<div style="color:#94a3b8;font-size:12px;padding:4px 0">读取中…</div>';
+  }
+  if (DUTY_TGT.fallback || !(DUTY_TGT.periods || []).length) {
+    return '<div style="color:#d97706;font-size:12px;padding:4px 0">' +
+      '还没同步到平台目标，正在用兜底值（点右上角刷新试试）</div>';
+  }
+  var h = '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">' +
+    '<tr style="color:#64748b"><th style="text-align:left;padding:3px 2px">时段</th>' +
+    '<th style="text-align:left">时间</th><th style="text-align:right">目标时长</th>' +
+    '<th style="text-align:right">目标单量</th></tr>';
+  (DUTY_TGT.periods || []).forEach(function (p) {
+    var on = p.current;
+    h += '<tr' + (on ? ' style="background:#eff6ff;font-weight:600"' : '') + '>' +
+      '<td style="padding:3px 2px">' + esc(p.name || '') + (on ? ' ·当前' : '') + '</td>' +
+      '<td style="color:#64748b">' + esc((p.start || '') + '~' + (p.end || '')) + '</td>' +
+      '<td style="text-align:right">' + (p.targetHours || 0).toFixed(2) + ' 时</td>' +
+      '<td style="text-align:right">' + (p.orderTarget || 0) + ' 单</td></tr>';
+  });
+  h += '</table></div>';
+  var when = DUTY_TGT.syncedAt ? new Date(DUTY_TGT.syncedAt * 1000) : null;
+  var stamp = when ? (('0' + (when.getMonth() + 1)).slice(-2) + '-' +
+    ('0' + when.getDate()).slice(-2) + ' ' + ('0' + when.getHours()).slice(-2) + ':' +
+    ('0' + when.getMinutes()).slice(-2)) : '-';
+  h += '<div style="color:#94a3b8;font-size:11px;margin-top:3px">' +
+    '来源：平台生效中方案（规则 ' + esc(String(DUTY_TGT.ruleId || '-')) + '）· 同步于 ' + stamp + '</div>';
+  return h;
+}
+
+function loadDutyTargets(force) {
+  var box = $('duTgtBox');
+  if (box) box.innerHTML = '<div style="color:#94a3b8;font-size:12px">' +
+    (force ? '正在向平台拉取最新目标…' : '读取中…') + '</div>';
+  api('/api/shift_target?acct=' + q(ACCT) + (force ? '&force=1' : '')).then(function (j) {
+    if (j && j.ok) DUTY_TGT = j;
+    var b = $('duTgtBox');
+    if (b) b.innerHTML = dutyTgtHtml();
+  }).catch(function () {
+    var b = $('duTgtBox');
+    if (b) b.innerHTML = '<div style="color:#dc2626;font-size:12px">读取失败，稍后再试</div>';
+  });
+}
+
+function dutyTgtRefresh() {
+  loadDutyTargets(1);
+}
+
 function openDutyCfg() {
   var j = DUTY.data || {}, cfg = j.cfg || {};
   var th = cfg.threshold || {}, ld = cfg.lead || {}, ding = cfg.ding || {}, auto = cfg.auto || {};
@@ -4486,7 +4540,12 @@ function openDutyCfg() {
       /* ★ 2026-12-10（用户「设置里要加站点负责人，用于自动 @ 对应负责人」）：
          参考 APK 的站点负责人设置 —— 每个站点可配多个负责人（姓名 + 11 位手机号），
          推送时按命中骑手所属站点自动 @ 到人。 */
-      '<div class="ap-sec">站点负责人（预警时自动 @ 命中骑手所在站点的负责人）</div>' +
+      /* ★ 2026-12-13：时段目标来自平台生效中方案，只读展示 + 手动刷新 */
+      '<div class="ap-sec">时段目标（平台生效中方案，只读）' +
+      '<a href="javascript:;" onclick="dutyTgtRefresh()" style="float:right;font-weight:400;' +
+      'font-size:12px;color:#2563eb">刷新</a></div>' +
+      '<div id="duTgtBox">' + dutyTgtHtml() + '</div>' +
+'<div class="ap-sec">站点负责人（预警时自动 @ 命中骑手所在站点的负责人）</div>' +
       '<div class="ap-pr" style="color:#94a3b8;font-size:11.5px;line-height:1.5"><span></span>' +
       '<span>钉钉 @ 人需要两件事：请求带 atMobiles + 正文出现 @号码，这里两样都做了</span></div>' +
       '<div class="ap-pr"><span>开启 @</span><select id="duAtEn">' +
@@ -4522,6 +4581,7 @@ function openDutyCfg() {
       '<div class="ap-actions"><button class="ap-btn" onclick="dutySaveCfg()">保存</button>' +
       '<button class="ap-btn ghost" onclick="openDuty()">取消</button></div>'
   });
+  loadDutyTargets(0);
 }
 
 function dutySaveCfg() {
