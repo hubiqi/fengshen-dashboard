@@ -4899,8 +4899,13 @@ AP_REFRESH = {
 
 /* ---------- 设置弹窗 ---------- */
 function openApplyCfg() {
-  applyApi('').then(function (j) {
+  // ★★ 2026-12-13 22:55（用户「点击设置反应很慢」）：
+  //   原来调 applyApi('')，后端会顺带打一次平台的「待审批列表」来数条数，
+  //   跨境往返 0.8~2 秒（平台慢时更久），而设置弹窗根本不需要这个数。
+  //   改成 cfgonly=1：后端直接返回配置，零平台请求。
+  applyApi('?cfgonly=1').then(function (j) {
     var cfg = j.cfg || {};
+    APPLY_TEAMS = j.teams || [];
     var bo = cfg.backorder || {};
     var opts = function (val, list) {
       return (list || [['approve', '通过'], ['reject', '拒绝'], ['', '不处理']]).map(function (x) {
@@ -4922,6 +4927,11 @@ function openApplyCfg() {
     applyModal({
       head: '<b>小休审批设置</b><em>改完点保存即生效</em>',
       body:
+        '<div class="ap-sec">管控站点<em style="font-weight:400;color:#94a3b8">不选 = 全部站点</em></div>' +
+        '<div id="apSites" class="ap-sites">' + applySitesHtml(cfg.sites) + '</div>' +
+        '<div style="margin:2px 0 4px"><button class="ap-btn ghost" onclick="applySitesPick(true)">全选</button>' +
+        '<button class="ap-btn ghost" onclick="applySitesPick(false)">清空</button></div>' +
+
         '<div class="ap-sec">运行</div>' +
         '<div class="ap-pr"><span>申请后延迟(秒)<em>默认 270</em></span>' +
         '<input id="apDelay" type="number" value="' + (cfg.delaySeconds || 270) + '" style="width:80px"></div>' +
@@ -4948,6 +4958,37 @@ function openApplyCfg() {
         '<div class="ap-actions"><button class="ap-btn" onclick="applySaveCfg()">保存</button>' +
         '<button class="ap-btn ghost" onclick="closeApplyModal()">取消</button></div>'
     });
+  });
+}
+
+var APPLY_TEAMS = [];
+
+function shortTeamName(n) {
+  n = String(n || '');
+  n = n.replace(/-UB$|-SELF$|-MB$/, '');
+  n = n.replace(/^(福州|厦门|泉州|莆田|宁德|南平|三明|龙岩|漳州)/, '');
+  var i = n.search(/[市区县]/);
+  if (i > 0) n = n.slice(i + 1);
+  return n.replace(/站$/, '') || n;
+}
+
+function applySitesHtml(sel) {
+  var on = {};
+  (sel || []).forEach(function (t) { on[Number(t)] = 1; });
+  var none = !(sel || []).length;
+  if (!APPLY_TEAMS.length) {
+    return '<div style="color:#94a3b8;font-size:12px;padding:4px 0">站点列表读取中，稍后重开设置即可勾选</div>';
+  }
+  return APPLY_TEAMS.map(function (t) {
+    var ck = none || on[Number(t.id)];
+    return '<label class="ap-site"><input type="checkbox" value="' + t.id + '"' +
+      (ck ? ' checked' : '') + '><span>' + esc(shortTeamName(t.name)) + '</span></label>';
+  }).join('');
+}
+
+function applySitesPick(all) {
+  document.querySelectorAll('#apSites input[type=checkbox]').forEach(function (b) {
+    b.checked = !!all;
   });
 }
 
@@ -4995,7 +5036,12 @@ function applySaveCfg() {
         ' 与 ' + cps[j].start + '-' + cps[j].end); return; }
     }
   }
+  var sites = [];
+  document.querySelectorAll('#apSites input[type=checkbox]').forEach(function (b) {
+    if (b.checked) sites.push(Number(b.value));
+  });
   var cfg = {
+    sites: sites.length ? sites : null,
     customPeriods: cps,
     delaySeconds: Number(document.getElementById('apDelay').value || 270),
     pollSeconds: Number(document.getElementById('apPoll').value || 20),
