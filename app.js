@@ -3461,12 +3461,15 @@ function deliverRow(r) {
     ? '<em class="dvr-pos">定位 ' + gapTs(r.posMs) + '（' +
       (r.posAge == null ? '—' : r.posAge + ' 秒前') + '）</em>'
     : '<em class="dvr-pos dvr-no">尚无定位采样</em>';
-  return '<div class="dvr-item">' +
+  return '<div class="dvr-item dvr-click" onclick="openOrder(\'' +
+      esc(r.trackingId || '') + '\')">' +
     '<div class="dvr-1"><span class="dvr-seq">' + esc(seq) + '</span>' +
     '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
-    '<span class="dvr-t">' + used + (left ? ' · ' + left : '') + '</span></div>' +
+    '<span class="dvr-t">' + used + (left ? ' · ' + left : '') + '</span>' +
+    '<span class="dvr-go">明细 ›</span></div>' +
     '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
-    '<div class="dvr-3">' + dist + posTxt + '</div></div>';
+    '<div class="dvr-3">' + dist + posTxt + '</div>' +
+    '<div class="dvr-2 dvr-no">运单 ' + esc(r.trackingId || '') + '</div></div>';
 }
 
 function gapRow(r) {
@@ -3481,8 +3484,7 @@ function gapRow(r) {
   return '<div class="dvr-item dvr-click"' + act + '>' +
     '<div class="dvr-1"><span class="dvr-seq">' + (r.seq ? '#' + esc(r.seq) : '') + '</span>' +
     '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
-    '<span class="dvr-t">' + t + ' 送达</span>' +
-    '<span class="dvr-go">轨迹 ›</span></div>' +
+    '<span class="dvr-t">' + t + ' 送达</span></div>' +
     '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
     '<div class="dvr-3"><b class="' + (r.gapM > thr ? 'dvr-over' : '') + '">偏差 ' +
     gapM(r.gapM) + '</b><em class="dvr-pos">' +
@@ -3492,7 +3494,8 @@ function gapRow(r) {
          '送达 ' + gapTs(r.doneMs) +
          (r.lagSec != null ? '（差 ' + r.lagSec + ' 秒）' : ''))) + '</em>' +
     (r.pushed ? '<em class="dvr-pushed">已推送</em>' : '') +
-    '<em class="dvr-go">看轨迹 ›</em></div></div>';
+    '<em class="dvr-go">看轨迹 ›</em></div>' +
+    '<div class="dvr-2 dvr-no">运单 ' + esc(r.trackingId || '') + '</div></div>';
 }
 
 /* ── 送达轨迹弹窗（2026-12-15）────────────────────────────────────────
@@ -3540,7 +3543,7 @@ function openGapTrace(tid, team) {
   applyModal({
     head: '<b>配送轨迹</b><em id="gtInfo">加载中…</em>',
     body: '<div id="gtBody">' + modalSkel(5) + '</div>'
-  });
+  }, function () { openDeliver(GAP.tab); });
   var url = '/api/deliver/trace?acct=' + q(ACCT) + '&tid=' + q(tid) +
     (team ? '&team=' + q(team) : '');
   api(url).then(function (j) {
@@ -3588,9 +3591,18 @@ function gapTraceHtml(j) {
       '<span>轨迹点 <b>' + n + '</b></span>' +
       (o.doneMs ? '<span>送达 <b>' + gapTs(o.doneMs) + '</b></span>' : '') +
       (j.retailer ? '<span>商家 <b>' + esc(j.retailer) + '</b></span>' : '') +
-    '</div></div>';
+    '</div>' +
+    (o.trackingId ? '<div class="gt-ord" onclick="openOrder(\'' + esc(o.trackingId) +
+      '\')">运单 ' + esc(o.trackingId) + ' <span class="dvr-go">查看运单明细 ›</span></div>' : '') +
+    '</div>';
   var map = (n || (j.events || []).length)
-    ? '<div class="gt-wrap"><canvas id="gtMap" class="gt-map"></canvas></div>' +
+    ? '<div class="gt-wrap"><canvas id="gtMap" class="gt-map"></canvas>' +
+      '<div class="gt-tools">' +
+        '<button id="gtFit" class="gt-tb on" onclick="gtMode(\'fit\')">全局</button>' +
+        '<button id="gtClose" class="gt-tb" onclick="gtMode(\'close\')">特写</button>' +
+        '<button class="gt-tb gt-z" onclick="gtZoom(1)">＋</button>' +
+        '<button class="gt-tb gt-z" onclick="gtZoom(-1)">－</button>' +
+      '</div></div>' +
       '<div class="gt-legend">' +
         '<i class="gt-dot" style="background:#22c55e"></i>取餐点' +
         '<i class="gt-dot" style="background:#ef4444"></i>送达时定位' +
@@ -3767,88 +3779,57 @@ function gtRedraw() {
   ctx.font = '600 11px -apple-system,system-ui,sans-serif';
   ctx.fillStyle = 'rgba(17,24,39,.75)';
   ctx.fillText(barM + ' 米', bx2 + 2, by2 - 7);
-  gtInset(ctx, d, w, h);
 }
 
-/* ── 送达点特写（右下小窗）───────────────────────────────────────
-   偏差只有十几米时，主图上一个像素就到头了，看不出「送达点 vs 收货地址」。
-   所以右下角叠一个 18 级的小窗，只画这两个点 + 最后一段轨迹。 */
-function gtInset(ctx, d, w, h) {
-  var e40 = null;
-  (d.events || []).forEach(function (e) { if (e.state === '40') e40 = e; });
-  if (!e40 || !gtNum(e40.lat) || !d.give) return;
-  var glat = gtNum(d.give.lat), glng = gtNum(d.give.lng);
-  if (!gtNum(glat)) return;
-  var SW = 118, SH = 118, pad = 12;
-  var ox = w - SW - pad, oy = h - SH - pad;
-  if (ox < 8 || oy < 8) return;
-  var z = Math.min(18, GT.z + 4);
-  var cw = gtWorld(glat, glng, z);
-  /* 让两个点都在小窗里：中心取两点中点 */
-  var e0 = gtWorld(gtNum(e40.lat), gtNum(e40.lng), z);
-  var cx = (cw[0] + e0[0]) / 2, cy = (cw[1] + e0[1]) / 2;
-  var left = cx - SW / 2, top = cy - SH / 2;
-  var T = 256, max = Math.pow(2, z) - 1;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ox, oy, SW, SH);
-  ctx.clip();
-  ctx.fillStyle = '#eef2f7';
-  ctx.fillRect(ox, oy, SW, SH);
-  var tx0 = Math.floor(left / T), tx1 = Math.floor((left + SW) / T);
-  var ty0 = Math.floor(top / T), ty1 = Math.floor((top + SH) / T);
-  for (var tx = tx0; tx <= tx1; tx++) {
-    for (var ty = ty0; ty <= ty1; ty++) {
-      if (tx < 0 || ty < 0 || tx > max || ty > max) continue;
-      var key = z + '/' + tx + '/' + ty;
-      var img = GT.tiles[key];
-      var dx = Math.round(ox + tx * T - left), dy = Math.round(oy + ty * T - top);
-      if (img && img.complete && img.naturalWidth) {
-        ctx.drawImage(img, dx, dy, T, T);
-      } else {
-        if (!img) {
-          img = new Image();
-          img.onload = function () { gtRedraw(); };
-          img.src = gtTileUrl(z, tx, ty);
-          GT.tiles[key] = img;
-        }
-      }
+/* 把 GT.mode 对应的缩放/中心落到 GT.z / GT.cx / GT.cy 并重画 */
+function gtApplyView() {
+  var d = GT.d;
+  if (!d) return;
+  if (GT.mode === 'close') {
+    var e40 = null, give = null;
+    (d.events || []).forEach(function (e) { if (e.state === '40') e40 = e; });
+    if (d.give) give = [gtNum(d.give.lat), gtNum(d.give.lng)];
+    var pts = [];
+    if (e40 && gtNum(e40.lat)) pts.push([gtNum(e40.lat), gtNum(e40.lng)]);
+    if (give && give[0]) pts.push(give);
+    if (pts.length) {
+      var la = pts.reduce(function (a, p) { return a + p[0]; }, 0) / pts.length;
+      var lo = pts.reduce(function (a, p) { return a + p[1]; }, 0) / pts.length;
+      GT.z = 18;
+      var m = gtWorld(la, lo, 18);
+      GT.cx = m[0]; GT.cy = m[1];
+    } else {
+      GT.z = GT.fitZ; GT.cx = GT.fitCx; GT.cy = GT.fitCy;
     }
+  } else {
+    GT.z = GT.fitZ; GT.cx = GT.fitCx; GT.cy = GT.fitCy;
   }
-  var _ep = gtWorld(gtNum(e40.lat), gtNum(e40.lng), z);
-  var _gp = gtWorld(glat, glng, z);
-  var P2 = [ox + _ep[0] - left, oy + _ep[1] - top];
-  var G2 = [ox + _gp[0] - left, oy + _gp[1] - top];
-  /* 两点连线（偏差） */
-  ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = '#ef4444';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.moveTo(P2[0], P2[1]); ctx.lineTo(G2[0], G2[1]); ctx.stroke();
-  ctx.setLineDash([]);
-  [[G2, '#7c3aed', 6], [P2, '#ef4444', 5]].forEach(function (it) {
-    ctx.beginPath();
-    ctx.arc(it[0][0], it[0][1], it[2], 0, Math.PI * 2);
-    ctx.fillStyle = it[1];
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#fff';
-    ctx.stroke();
-  });
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(17,24,39,.28)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.rect(ox, oy, SW, SH);
-  ctx.stroke();
-  ctx.font = '600 10.5px -apple-system,system-ui,sans-serif';
-  var lbl = '送达点特写 ×' + Math.pow(2, z - GT.z).toFixed(0);
-  var tw2 = ctx.measureText(lbl).width;
-  ctx.fillStyle = 'rgba(17,24,39,.72)';
-  ctx.beginPath();
-  ctx.rect(ox, oy, tw2 + 12, 17);
-  ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.fillText(lbl, ox + 6, oy + 12.5);
+  gtSyncTools();
+  gtRedraw();
+}
+
+function gtSyncTools() {
+  var bf = document.getElementById('gtFit'), bc = document.getElementById('gtClose');
+  if (bf) bf.className = 'gt-tb' + (GT.mode === 'fit' ? ' on' : '');
+  if (bc) bc.className = 'gt-tb' + (GT.mode === 'close' ? ' on' : '');
+}
+
+function gtMode(m) {
+  GT.mode = (m === 'close') ? 'close' : 'fit';
+  gtApplyView();
+}
+
+/* 手动缩放：保持当前中心，改变层级（11~18） */
+function gtZoom(delta) {
+  if (!GT.d) return;
+  /* 先把当前中心（世界像素）反算成经纬度，再按新层级换回像素 —— 缩放不跑偏 */
+  var w = 256 * Math.pow(2, GT.z);
+  var lng = GT.cx / w * 360 - 180;
+  var lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * GT.cy / w))) * 180 / Math.PI;
+  var nz = Math.max(11, Math.min(18, GT.z + delta));
+  var m = gtWorld(lat, lng, nz);
+  GT.z = nz; GT.cx = m[0]; GT.cy = m[1];
+  gtRedraw();
 }
 
 function drawGapMap(id, d) {
@@ -3875,11 +3856,13 @@ function drawGapMap(id, d) {
     var a = gtWorld(laMax, loMin, z), b = gtWorld(laMin, loMax, z);
     if (Math.abs(b[0] - a[0]) <= cvw * 0.86 && Math.abs(b[1] - a[1]) <= cvh * 0.74) break;
   }
-  GT.z = z;
+  /* ★ 2026-12-15：手动缩放 + 全局/特写开关。
+     全局 = 让整条轨迹落进画布；特写 = 以「送达点/收货地址」为中心放大到 18 级。
+     手点 ＋/－ 后进入手动模式（不再被重排覆盖）。 */
   var m = gtWorld((laMin + laMax) / 2, (loMin + loMax) / 2, z);
-  GT.cx = m[0];
-  GT.cy = m[1];
-  gtRedraw();
+  GT.fitZ = z; GT.fitCx = m[0]; GT.fitCy = m[1];
+  if (!GT.mode) GT.mode = 'fit';
+  gtApplyView();
   /* 手机横放/竖放变化时重排 */
   if (!GT._bound) {
     GT._bound = true;
@@ -3891,6 +3874,7 @@ function drawGapMap(id, d) {
 
 function openDeliver(tab) {
   GAP.tab = tab || GAP.tab || 'del';
+  MODAL_BACK = null;
   applyModal({
     head: '配送中 · 送达定位偏差',
     body: '<div id="dvrBody">' + modalSkel(4) + '</div>'
@@ -3929,11 +3913,10 @@ function openDeliver(tab) {
       '<div class="dvr-cfg">阈值 ' + thr + ' 米 · 今日超阈值 <b>' +
         ((j.stat && j.stat.over) || 0) + '</b> 单 · 平均 ' +
         ((j.stat && j.stat.avg != null) ? j.stat.avg + ' 米' : '—') +
-        ' · 采样 ' + ((j.cfg && j.cfg.sampleSec) || 10) + 's' +
         (j.cfg && j.cfg.group ? ' · 推送到「' + esc(j.cfg.groupName || '已配置群') + '」' : ' · 未配置推送群') +
       '</div>' +
       '<div class="am-list">' + (list || '<div class="am-empty">' + empty + '</div>') + '</div>' +
-      '<div class="am-foot"><span>' + ((j.cfg && j.cfg.enabled) ? '采样中' : '已关闭采样') +
+      '<div class="am-foot"><span>' + ((j.cfg && j.cfg.enabled) ? '监听中（送达即记录）' : '已关闭') +
       '</span><button class="ap-btn ghost" onclick="openGapCfg()">设置</button></div>';
   }).catch(function () {
     var host = document.getElementById('dvrBody');
@@ -3951,16 +3934,15 @@ function openGapCfg() {
   applyModal({
     head: '送达偏差设置',
     body: '<div id="gcBody"><div class="dt-tip">阈值：骑手点「送达」时的定位与收货地址' +
-      '直线距离超过这个值就算偏差（默认 50 米）。\n采样间隔：每站多久采一次骑手位置，' +
-      '越小越准、对平台压力越大（默认 10 秒）。</div>' +
+      '直线距离超过这个值就算偏差（默认 50 米）。\n数据来源：每单送达后查一次平台轨迹' +
+      '接口（骑手点送达那一刻上报的坐标），不再定时采样。</div>' +
       '<div class="dt-row"><span>开启采样</span>' +
       '<input type="checkbox" id="gcEn"' + (c.enabled === false ? '' : ' checked') + '></div>' +
       '<div class="dt-row"><span>自动推送</span>' +
       '<input type="checkbox" id="gcPush"' + (c.autoPush === false ? '' : ' checked') + '></div>' +
       '<div class="dt-row"><span>阈值（米）</span>' +
       '<input class="dt-in" id="gcThr" type="number" value="' + (c.thresholdM || 50) + '"></div>' +
-      '<div class="dt-row"><span>采样间隔（秒）</span>' +
-      '<input class="dt-in" id="gcSec" type="number" value="' + (c.sampleSec || 10) + '"></div>' +
+
       '<div class="dt-row"><span>推送群</span>' +
       '<select class="dt-in" id="gcGrp"><option value="">（不推送）</option></select></div>' +
       '<div class="am-foot"><button class="ap-btn" onclick="saveGapCfg()">保存</button></div>' +
@@ -3992,7 +3974,7 @@ function saveGapCfg() {
     enabled: document.getElementById('gcEn').checked,
     autoPush: document.getElementById('gcPush').checked,
     thresholdM: Number(document.getElementById('gcThr').value || 50),
-    sampleSec: Number(document.getElementById('gcSec').value || 10),
+
     group: g ? g.value : '',
     groupName: (grpName || '').replace(/（.*?）/g, '')
   };
@@ -5429,7 +5411,12 @@ function modalSkelSet(el, html) {
   if (el) el.innerHTML = html;
 }
 
-function applyModal(html) {
+/* ★ 2026-12-15（用户「点进详情退不回来，只能退回首页」）：
+   弹窗是单例（apModal 只有一个），子弹窗一开旧的就没了。
+   这里加一个「返回回调」：子弹窗登记 onBack，关闭时自动重建父弹窗。 */
+var MODAL_BACK = null;
+function applyModal(html, onBack) {
+  MODAL_BACK = (typeof onBack === 'function') ? onBack : null;
   var old = $('apModal');
   if (old) old.parentNode.removeChild(old);
   var d = document.createElement('div');
@@ -5483,6 +5470,11 @@ function closeApplyModal() {
   var d = $('apModal');
   if (d) d.parentNode.removeChild(d);
   document.body.classList.remove('lock');
+  if (MODAL_BACK) {
+    var _bf = MODAL_BACK;
+    MODAL_BACK = null;
+    try { _bf.call(null); } catch (e) {}
+  }
 }
 
 /* ★★ 2026-12-09（用户「点开明细很慢」+「处理完成的也不会更新」）：
