@@ -5250,7 +5250,7 @@ function applySaveCfg() {
      · 每个指标都有【目标值】，用红黄绿灯代替「比昨天好还是差」
      · 时间趋势用折线（今日 / 昨日 / 近 7 日均值三条累计曲线）
    ⚠ 纪律：本区只做渲染，取数全在 loadIntraday()；渲染函数里不许出现 api( */
-var DASH = { data: null, loading: false, lastMs: 0 };
+var DASH = { data: null, loading: false, lastMs: 0, metric: 'orders' };
 
 /* 目标值：存本地（每个看板用户自己的经营目标，不该污染别人的库） */
 var LS_TGT = 'fs_dash_tgt';
@@ -5298,22 +5298,88 @@ function loadIntraday(force) {
   }).catch(function () { DASH.loading = false; });
 }
 
-/* 三条累计曲线的 SVG。宽自适应，高 108。 */
-function dashCurve(d) {
+/* 曲线可切换指标：单量 / 准时率 / 妥投率 / 不满率 / 人效
+   ★ 2026-12-14（用户「我点击准时的时候，上面的图表显示成准时率，也要对比昨天」）：
+     数据来自 /api/intraday 的 series（考核口径，和下面 KPI 数字同源）：
+       准时率 = (准时单 - 虚假报备 - 虚假改逃 - 提前点×2) / (完单 + 高笔T8非准时)
+       妥投率 = 完单 / (完单 + 物流责取消 + 虚假报备/改派/改逃 + 提前点×2)
+       不满率 = (差评×5 + 投诉×5 + 索赔) / 考核单总数
+     人效 = 累计完单 ÷ 在册骑手（骑手数没有分时，用当日值平摊）。 */
+var DASH_M = {
+  orders: { n: '单量',   unit: '单',    dp: 0 },
+  t8:     { n: '准时率', unit: '%',     dp: 1, rate: 1 },
+  likt:   { n: '妥投率', unit: '%',     dp: 1, rate: 1 },
+  dissat: { n: '不满率', unit: '%',     dp: 2, rate: 1, lower: 1 },
+  eff:    { n: '人效',   unit: '单/人', dp: 1 }
+};
+
+/* 累计完单 ÷ 骑手数 → 人效曲线（骑手数没有分时，用当日值平摊） */
+function dashDiv(arr, r) {
+  return (arr || []).map(function (v) { return (r && v != null) ? v / r : null; });
+}
+
+/* 取某个指标的【今日 / 昨日同期 / 近7日均】三条数组（已换算成展示单位） */
+function dashSeries(d, m, t, y) {
+  d = d || {};
+  m = m || 'orders';
+  var out = { today: [], yday: [], avg7: [] };
+  if (m === 'orders') {
+    out = { today: d.today || [], yday: d.ydayCum || [], avg7: d.avg7 || [] };
+    return out;
+  }
+  if (m === 'eff') {
+    var rt = (t && t.riders) || 0;
+    var ry = (y && y.riders) || rt;
+    return { today: dashDiv(d.today, rt), yday: dashDiv(d.ydayCum, ry || rt),
+             avg7: dashDiv(d.avg7, rt) };
+  }
+  var s = (d.series || {})[m] || {};
+  ['today', 'yday', 'avg7'].forEach(function (k) {
+    /* 接口给的是 0~1 的小数，图上按百分数画 */
+    out[k] = (s[k] || []).map(function (v) { return v == null ? null : v * 100; });
+  });
+  return out;
+}
+
+function dashFmt(m, v) {
+  var M = DASH_M[m] || DASH_M.orders;
+  if (v == null || !isFinite(v)) return '—';
+  if (m === 'orders') return num(v);
+  return v.toFixed(M.dp) + (M.rate ? '%' : '');
+}
+
+/* 三条累计曲线。指标由 DASH.metric 决定。 */
+function dashCurve(d, m, t, y) {
   if (!d || !d.today) return '';
+  m = m || 'orders';
+  var M = DASH_M[m] || DASH_M.orders;
+  var S = dashSeries(d, m, t, y);
   var W = 400, H = 112, PL = 6, PR = 10, PT = 10, PB = 20;
   var closed = Math.max(1, Math.min(24, d.closed || 24));
-  var mx = 1;
-  ['today', 'ydayCum', 'avg7'].forEach(function (k) {
-    for (var i = 0; i < closed; i++) if (d[k] && d[k][i] > mx) mx = d[k][i];
+  var vals = [];
+  ['today', 'yday', 'avg7'].forEach(function (k) {
+    for (var i = 0; i < closed; i++) {
+      if (S[k] && S[k][i] != null) vals.push(S[k][i]);
+    }
   });
-  mx = mx * 1.12;
+  if (!vals.length) return '';
+  var vmax = Math.max.apply(null, vals);
+  var vmin = Math.min.apply(null, vals);
+  var lo = 0, hi = vmax * 1.12;
+  if (M.rate || m === 'eff') {
+    /* 比率类曲线离 0 很远，从 0 起画会变成一条直线 —— 按实测区间放大 */
+    var pad = (vmax - vmin) * 0.18 || Math.max(0.05, vmax * 0.02);
+    lo = Math.max(0, vmin - pad);
+    hi = vmax + pad;
+    if (hi - lo < 1e-6) { lo = vmin * 0.9; hi = vmax * 1.1 || 1; }
+  }
   function px(i) { return PL + (W - PL - PR) * (i / 23); }
-  function py(v) { return PT + (H - PT - PB) * (1 - v / mx); }
+  function py(v) { return PT + (H - PT - PB) * (1 - (v - lo) / (hi - lo)); }
   function line(k, cls, dash) {
     var pts = [];
     for (var i = 0; i < closed; i++) {
-      var v = (d[k] && d[k][i]) || 0;
+      var v = (S[k] && S[k][i]);
+      if (v == null) continue;
       pts.push(px(i).toFixed(1) + ',' + py(v).toFixed(1));
     }
     if (pts.length < 2) return '';
@@ -5321,30 +5387,52 @@ function dashCurve(d) {
       (dash ? ' stroke-dasharray="4 3"' : '') + '/>';
   }
   var iNow = closed - 1;
-  var vNow = (d.today && d.today[iNow]) || 0;
-  var yNow = (d.ydayCum && d.ydayCum[iNow]) || 0;
-  var aNow = (d.avg7 && d.avg7[iNow]) || 0;
+  while (iNow > 0 && (S.today[iNow] == null)) iNow--;
+  var vNow = S.today[iNow];
+  var yNow = S.yday[iNow];
+  var aNow = S.avg7[iNow];
   var ticks = '';
   [0, 6, 12, 18].forEach(function (h) {
-    if (h > iNow) return;
+    if (h > closed - 1) return;
     var x = px(h);
     ticks += '<line class="dash-grid" x1="' + x + '" y1="' + PT + '" x2="' + x +
       '" y2="' + (H - PB) + '"/>' +
       '<text class="dash-tick" x="' + x + '" y="' + (H - 6) + '" text-anchor="middle">' +
       h + '时</text>';
   });
+  /* 与昨日的差：单量是「单」，比率是 pp（百分点） */
+  var gap = (vNow != null && yNow != null) ? (vNow - yNow) : null;
+  var gapT = '';
+  if (gap != null) {
+    var better = M.lower ? gap < 0 : gap > 0;
+    var w0 = Math.abs(gap);
+    var gw = (m === 'orders') ? (num(w0) + ' 单') : (w0.toFixed(M.dp) + 'pp');
+    gapT = '<span class="dash-cmp ' + (better ? 'up' : 'down') + '">' +
+      (M.lower ? (gap <= 0 ? '↓ 低于昨日 ' : '↑ 高于昨日 ')
+               : (gap >= 0 ? '↑ 领先昨日 ' : '↓ 落后昨日 ')) + gw + '</span>';
+  }
+  var reset = (m === 'orders') ? '' :
+    '<span class="dash-reset" onclick="dashPick(\'orders\')">看单量 ↺</span>';
   return '<svg class="dash-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
     ticks +
     line('avg7', 'dash-l-avg', true) +
-    line('ydayCum', 'dash-l-yday', true) +
+    line('yday', 'dash-l-yday', true) +
     line('today', 'dash-l-today', false) +
     '<circle class="dash-dot" cx="' + px(iNow).toFixed(1) + '" cy="' + py(vNow).toFixed(1) + '" r="3.2"/>' +
     '</svg>' +
     '<div class="dash-legend">' +
-    '<span><i class="lg lg-today"></i>今日 ' + num(vNow) + '</span>' +
-    '<span><i class="lg lg-yday"></i>昨日同期 ' + num(yNow) + '</span>' +
-    '<span><i class="lg lg-avg"></i>' + (d.avgDays || 7) + '日均 ' + num(aNow) + '</span>' +
+    '<span><i class="lg lg-today"></i>今日 ' + dashFmt(m, vNow) + '</span>' +
+    '<span><i class="lg lg-yday"></i>昨日同期 ' + dashFmt(m, yNow) + '</span>' +
+    '<span><i class="lg lg-avg"></i>' + (d.avgDays || 7) + '日均 ' + dashFmt(m, aNow) + '</span>' +
+    gapT + reset +
     '</div>';
+}
+
+/* 点 KPI 小格切换曲线；再点一次回到单量 */
+function dashPick(m) {
+  if (!DASH_M[m]) return;
+  DASH.metric = (DASH.metric === m) ? 'orders' : m;
+  renderDashMain();
 }
 
 function renderDashMain(j) {
@@ -5365,15 +5453,17 @@ function renderDashMain(j) {
      这里必须 ×100 再比，否则「99.9% vs 目标 99.5」会被判成未达标（2026-12-10 实测）。 */
   function _pc(v) { return (v == null || !isFinite(v)) ? null : v * 100; }
   var rows = [
-    ['准时率', _pc(t.t8), tgt.t8, true, 1, pct(t.t8, 1)],
-    ['妥投率', _pc(t.likt), tgt.likt, true, 0.3, pct(t.likt, 1)],
-    ['不满率', _pc(t.dissat), tgt.dissat, false, 0.5, pct(t.dissat, 2)],
-    ['人效', eff, tgt.eff, true, 2, eff == null ? '—' : eff.toFixed(1)]
+    ['准时率', _pc(t.t8), tgt.t8, true, 1, pct(t.t8, 1), 't8'],
+    ['妥投率', _pc(t.likt), tgt.likt, true, 0.3, pct(t.likt, 1), 'likt'],
+    ['不满率', _pc(t.dissat), tgt.dissat, false, 0.5, pct(t.dissat, 2), 'dissat'],
+    ['人效', eff, tgt.eff, true, 2, eff == null ? '—' : eff.toFixed(1), 'eff']
   ];
   var lights = '';
   rows.forEach(function (r) {
     var L = dashLight(r[1], r[2], r[3], r[4]);
-    lights += '<div class="dash-k">' +
+    /* ★ 点一下这格 → 上面那张图切成这个指标，并对比昨日同期 */
+    lights += '<div class="dash-k' + (DASH.metric === r[6] ? ' on' : '') +
+      '" onclick="dashPick(\'' + r[6] + '\')">' +
       '<div class="dk-h">' + r[0] + '<i class="dk-dot ' + L[0] + '"></i></div>' +
       '<div class="dk-v">' + r[5] + '</div>' +
       '<div class="dk-t">目标 ' + (r[3] ? '≥' : '≤') + r[2] + (r[0] === '人效' ? '' : '%') + '</div>' +
@@ -5399,9 +5489,11 @@ function renderDashMain(j) {
     '<span>达成 <b class="' + (gap >= 0 ? 'ok' : (prog >= 90 ? 'warn' : 'bad')) + '">' +
     prog.toFixed(0) + '%</b>' + (gap == null ? '' :
       '（' + (gap >= 0 ? '超 ' : '差 ') + fmtNumShort(Math.abs(gap)) + '）') + '</span></div>' +
-    dashCurve(d) +
+    dashCurve(d, DASH.metric, t, y) +
     '</div>' +
     '<div class="dash-ks">' + lights + '</div>' +
+    '<div class="dash-tip">点上面任一指标，曲线切成该指标的今日 / 昨日同期 / 近' +
+      ((d && d.avgDays) || 7) + '日均对比</div>' +
     '<div class="dash-foot">单均复合 ' +
       (t.duration != null ? Number(t.duration).toFixed(0) + 's' : '—') +
       ' · 平台完单 ' + fmtNumShort(t.ordersPlat) +

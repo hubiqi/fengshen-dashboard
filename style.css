@@ -1376,7 +1376,15 @@ body.lock{overflow:hidden}
 .lg-avg{background:#c7d2fe}
 .dash-ks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;
   margin:12px 0 4px;padding-top:11px;border-top:1px solid var(--line)}
+.dash-k{cursor:pointer;border-radius:9px;padding:4px 5px;margin:-4px -5px;
+  transition:background .15s,border-color .15s;border:1px solid transparent}
+.dash-k:active{background:#f1f5fb}
+/* 选中的格：浅蓝底 + 描边，告诉用户现在看的是这条曲线 */
+.dash-k.on{background:#eef4ff;border-color:#c7d9ff}
+.dash-k.on .dk-v{color:#1d4ed8}
 .dash-k .dk-h{font-size:11.5px;color:var(--sub);display:flex;align-items:center;gap:4px}
+.dash-tip{font-size:10.5px;color:#a8b0bb;padding:6px 0 0}
+.dash-reset{margin-left:auto;color:#2563eb;font-weight:600;cursor:pointer}
 .dk-dot{width:6px;height:6px;border-radius:50%;display:inline-block;flex:none}
 .dk-dot.ok{background:#16a34a}
 .dk-dot.warn{background:#f59e0b}
