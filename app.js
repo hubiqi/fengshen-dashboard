@@ -3624,6 +3624,7 @@ function renderAlerts(a) {
         a.failed.map(function (f) { return esc(f.name || f.team); }).join('、') +
         ' 本次取数失败，数据可能不全，点「立即更新」重试</div>' : '') +
       '</section>';
+    deliverLine();
     return;
   }
   /* ★ 2026-12-06（用户「你就按照原版显示呀」）：
@@ -3660,6 +3661,7 @@ function renderAlerts(a) {
       (_cnt ? '<span class="val go" onclick="warnPick(\'\')">看明细 ›</span>'
             : '<span class="val">正常</span>') +
     '</div>';
+  deliverLine();
 }
 
 /* ★ 2026-12-11（用户「点击对应的分类再弹窗显示骑手明细」）：
