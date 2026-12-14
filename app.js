@@ -4994,8 +4994,8 @@ function openApply() {
   else {
     // ★ 2026-12-13：没有缓存也先弹壳，别让用户觉得没反应
     applyModal({
-      head: '<b>小休审批明细</b><em id="apSub">加载中…</em>',
-      body: '<div id="apBody">' + modalSkel(8) + '</div>'
+      head: '<b>小休审批明细</b><em id="apSub">同步中…</em>',
+      body: '<div id="apBody"><div class="ap-sync">同步中…</div>' + modalSkel(8) + '</div>'
     });
   }
   // ② 拉最新
@@ -5031,19 +5031,36 @@ AP_REFRESH = {
 };
 
 /* ---------- 设置弹窗 ---------- */
-function openApplyCfg() {
-  // ★★ 2026-12-13 22:55（用户「点击设置反应很慢」）：
-  //   原来调 applyApi('')，后端会顺带打一次平台的「待审批列表」来数条数，
-  //   跨境往返 0.8~2 秒（平台慢时更久），而设置弹窗根本不需要这个数。
-  //   改成 cfgonly=1：后端直接返回配置，零平台请求。
-  // 先弹窗（骨架），配置回来再填 —— 点多少次都不会卡
-  applyModal({
-    head: '<b>小休审批设置</b><em>改完点保存即生效</em>',
-    body: '<div id="apCfgBody">' + modalSkel(7) + '</div>'
-  });
-  applyApi('?cfgonly=1').then(function (j) {
-    var cfg = j.cfg || {};
-    APPLY_TEAMS = j.teams || [];
+function applyCfgCacheKey() {
+  return 'fs_applycfg_' + (ACCT || 'default');
+}
+
+function applyCfgCached() {
+  // ★ 2026-12-14（用户「点击完还是会卡顿下才出来，你可以先让页面出来，
+  //   就算后端数据没传过来，先显示同步中」）：
+  //   上次拿到的配置存本地，再打开时**立刻**用缓存画出来，
+  //   接口回来再以服务端为准校准一次 —— 视觉上就是秒开。
+  try {
+    var raw = localStorage.getItem(applyCfgCacheKey());
+    if (!raw) return null;
+    var o = JSON.parse(raw);
+    if (!o || !o.j || (Date.now() - (o.at || 0)) > 7 * 24 * 3600 * 1000) return null;
+    return o.j;
+  } catch (e) { return null; }
+}
+
+function applyCfgCacheSave(j) {
+  try {
+    localStorage.setItem(applyCfgCacheKey(),
+      JSON.stringify({ at: Date.now(), j: j }));
+  } catch (e) { /* 配额满了就算了 */ }
+}
+
+function applyCfgPaint(j) {
+  var host = $('apCfgBody');
+  if (!host) return;              // 用户已经关掉了
+  var cfg = (j && j.cfg) || {};
+  APPLY_TEAMS = (j && j.teams) || [];
     var bo = cfg.backorder || {};
     var opts = function (val, list) {
       return (list || [['approve', '通过'], ['reject', '拒绝'], ['', '不处理']]).map(function (x) {
@@ -5095,9 +5112,36 @@ function openApplyCfg() {
         '<input id="apReason" type="text" value="' + esc(cfg.rejectReason || '') + '"></div>' +
         '<div class="ap-actions"><button class="ap-btn" onclick="applySaveCfg()">保存</button>' +
         '<button class="ap-btn ghost" onclick="closeApplyModal()">取消</button></div>';
+}
+
+function openApplyCfg() {
+  // ★★ 2026-12-13 22:55（用户「点击设置反应很慢」）：
+  //   原来调 applyApi('')，后端会顺带打一次平台的「待审批列表」来数条数，
+  //   跨境往返 0.8~2 秒（平台慢时更久），而设置弹窗根本不需要这个数。
+  //   改成 cfgonly=1：后端直接返回配置，零平台请求。
+  // ★★ 2026-12-14（用户「点击完还是会卡顿下才出来…可以先显示同步中」）：
+  //   先弹窗；有本地缓存就**立刻**把上次的配置画出来（右上角写「同步中…」），
+  //   接口回来再覆盖一次。没有缓存就骨架 + 「同步中…」，绝不让点击像没反应。
+  var cached = applyCfgCached();
+  applyModal({
+    head: '<b>小休审批设置</b><em id="apCfgSync">' + (cached ? '同步中…' : '加载中…') + '</em>',
+    body: '<div id="apCfgBody">' + (cached ? '' : '<div class="ap-sync">同步中…</div>' + modalSkel(6)) + '</div>'
+  });
+  if (cached) {
+    APPLY_TEAMS = (cached.teams) || APPLY_TEAMS || [];
+    applyCfgPaint(cached);
+  }
+  applyApi('?cfgonly=1').then(function (j) {
+    if (!j || j.ok === false) throw new Error((j && j.error) || '接口返回异常');
+    applyCfgCacheSave(j);
+    var em = $('apCfgSync');
+    if (em) em.textContent = '改完点保存即生效';
+    applyCfgPaint(j);
   }).catch(function () {
     var host = $('apCfgBody');
-    if (host) host.innerHTML = '<div class="hint">配置读取失败，请重试</div>';
+    var em = $('apCfgSync');
+    if (em) em.textContent = '同步失败';
+    if (host && !cached) host.innerHTML = '<div class="hint">配置读取失败，请重试</div>';
   });
 }
 
