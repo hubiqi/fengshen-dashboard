@@ -3085,8 +3085,9 @@ function loadHome(force) {
       HOME.data = j;
       renderHome(j);
       // 超时预警：只读服务端缓存（绝不在首页请求里跑长轮询）
+      loadDeliver();          // 配送中 / 送达偏差（实时区，和预警一起刷）
       api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) : ''))
-        .then(function (a) { HOME.alerts = a; renderAlerts(a); })
+        .then(function (a) { HOME.alerts = a; renderAlerts(a); loadDeliver(); })
         .catch(function () {});
     })
     .catch(function (e) {
@@ -3417,8 +3418,10 @@ function deliverLine() {
   if (!host) return;
   var d = GAP.data;
   if (!d || !d.ok) {
-    host.innerHTML = '<div class="dvr-line"><span class="lbl">配送中</span>' +
-      '<span class="val">—</span></div>';
+    host.innerHTML = '<div class="dvr-line" onclick="openDeliver(\'del\')">' +
+      '<span class="lbl">配送中</span>' +
+      '<span class="val">' + (d && d.error ? esc(String(d.error).slice(0, 16)) : '加载中…') +
+      ' ›</span></div>';
     return;
   }
   var thr = (d.cfg && d.cfg.thresholdM) || 50;
@@ -3715,6 +3718,7 @@ function alertModalTab(k) {
 
 
 function alertsForce() {
+  loadDeliver();
   var host = document.getElementById('hmAlerts');
   // ★ 2026-12-06（用户「点击刷新怎么要很久才出现新数据」）：
   //   原来是整块变「正在取数…」，盯着空白等 5~10 秒，像卡死。
