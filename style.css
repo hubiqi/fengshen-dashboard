@@ -1517,3 +1517,7 @@ body.lock{overflow:hidden}
 .gt-time span em{font-style:normal;color:#9aa1ab;font-size:11px;margin-left:6px}
 .gt-time b{font-variant-numeric:tabular-nums;color:#111827}
 .gt-foot{font-size:11px;color:#9aa1ab;padding-top:8px;line-height:1.5}
+
+.dvr-item.dvr-click{position:relative}
+.dvr-item.dvr-click:active{background:#eef4ff}
+.dvr-go{color:#2563eb;font-size:12px;font-weight:700;margin-left:6px;white-space:nowrap}

@@ -3481,7 +3481,8 @@ function gapRow(r) {
   return '<div class="dvr-item dvr-click"' + act + '>' +
     '<div class="dvr-1"><span class="dvr-seq">' + (r.seq ? '#' + esc(r.seq) : '') + '</span>' +
     '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
-    '<span class="dvr-t">' + t + ' 送达</span></div>' +
+    '<span class="dvr-t">' + t + ' 送达</span>' +
+    '<span class="dvr-go">轨迹 ›</span></div>' +
     '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
     '<div class="dvr-3"><b class="' + (r.gapM > thr ? 'dvr-over' : '') + '">偏差 ' +
     gapM(r.gapM) + '</b><em class="dvr-pos">' +
