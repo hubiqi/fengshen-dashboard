@@ -1464,10 +1464,13 @@ body.lock{overflow:hidden}
 
 /* ── 配送中 / 送达定位偏差（2026-12-14）──────────────────────── */
 .dvr-line{display:flex;justify-content:space-between;align-items:center;
-  font-size:12px;color:var(--sub);padding:8px 2px 2px;cursor:pointer;
-  border-top:1px dashed var(--line);margin-top:8px}
-.dvr-line .val{color:#2563eb;font-weight:600}
-.dvr-line b{color:#111827;font-size:13px}
+  font-size:13px;color:#374151;padding:10px;cursor:pointer;
+  border-top:1px dashed var(--line);margin-top:8px;background:#f8fafc;
+  border-radius:10px;font-weight:600}
+.dvr-line:active{background:#eef4ff}
+.dvr-line .lbl{color:#374151}
+.dvr-line .val{color:#2563eb;font-weight:700}
+.dvr-line b{color:#111827;font-size:14px}
 .dvr-warn{font-style:normal;margin-left:6px;color:#c2410c;font-weight:600}
 .dvr-cfg{font-size:11px;color:var(--sub);line-height:1.6;padding:6px 2px 8px;
   border-bottom:1px solid var(--line);margin-bottom:6px}
