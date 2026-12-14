@@ -5406,7 +5406,8 @@ function dashCurve(d, m, t, y) {
   if (gap != null) {
     var better = M.lower ? gap < 0 : gap > 0;
     var w0 = Math.abs(gap);
-    var gw = (m === 'orders') ? (num(w0) + ' 单') : (w0.toFixed(M.dp) + 'pp');
+    var gw = (m === 'orders') ? (num(w0) + ' 单')
+      : (w0.toFixed(M.dp) + (M.rate ? 'pp' : M.unit));
     gapT = '<span class="dash-cmp ' + (better ? 'up' : 'down') + '">' +
       (M.lower ? (gap <= 0 ? '↓ 低于昨日 ' : '↑ 高于昨日 ')
                : (gap >= 0 ? '↑ 领先昨日 ' : '↓ 落后昨日 ')) + gw + '</span>';
