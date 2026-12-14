@@ -402,6 +402,107 @@ function forceLogin() {
   window.__toLogin = 1;
   try { showLogin(false); } catch (e) { location.reload(); }
 }
+
+/* ==================== 钉钉 CLI 授权到期提醒（2026-12-14） ====================
+   用户：「增加一个钉钉 cli 健康检测模块。当授权只剩下 7 天的时候，
+         在网页弹窗提示，点击提示可以跳转钉钉完成授权」
+   · refresh token 30 天有效，剩 <= 7 天顶部出横幅
+   · 点横幅 → 弹窗 → 后端发起设备流，给出 8 位码 + 授权链接
+   · 弹窗里每 5 秒问一次状态，授权完成自动消失
+   ★ 只在进主界面后检测一次 + 每 30 分钟一次，不参与首屏关键路径。 */
+var CLIA = { state: null, timer: null, poll: null, shown: false };
+
+function cliaBar(html) {
+  var bar = $('cliaBar');
+  if (!html) { if (bar) bar.parentNode.removeChild(bar); return; }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'cliaBar';
+    bar.className = 'clia-bar';
+    var host = $('appView') || document.body;
+    host.insertBefore(bar, host.firstChild);
+  }
+  bar.innerHTML = html;
+}
+
+function cliaCheck() {
+  return api('/api/cli_auth').then(function (j) {
+    if (!j || j.ok === false) return;
+    CLIA.state = j;
+    if (!j.warn) { cliaBar(''); return; }
+    var d = j.daysLeft;
+    var msg = !j.authenticated
+      ? '钉钉 CLI 未授权，值班卡片推送会失败'
+      : (d == null ? '钉钉 CLI 授权到期时间未知'
+        : ('钉钉 CLI 授权还剩 <b>' + (d <= 0 ? '已过期' : d.toFixed(1) + ' 天') + '</b>'));
+    cliaBar('<span class="clia-ico">⚠</span><span class="clia-txt">' + msg +
+      '，请尽快重新授权</span><button class="clia-btn" onclick="cliaOpen()">去授权</button>' +
+      '<span class="clia-x" onclick="cliaBar(\'\')">✕</span>');
+  }).catch(function () { /* 静默 */ });
+}
+
+function cliaOpen() {
+  applyModal({
+    head: '<b>钉钉 CLI 重新授权</b><em>剩余 ' +
+      (CLIA.state && CLIA.state.daysLeft != null ? CLIA.state.daysLeft.toFixed(1) + ' 天' : '未知') +
+      '</em>',
+    body: '<div id="cliaBody">' + modalSkel(4) + '</div>'
+  });
+  cliaStart();
+}
+
+function cliaStart() {
+  api('/api/cli_auth?action=login').then(cliaPaint).catch(function (e) {
+    var h = $('cliaBody');
+    if (h) h.innerHTML = '<div class="empty">发起授权失败：' + esc(e.message) + '</div>';
+  });
+}
+
+function cliaPaint(j) {
+  var h = $('cliaBody');
+  if (!h) return;
+  var lg = (j && j.login) || {};
+  var st = (j && j.state) || {};
+  if (lg.done || (st.authenticated && st.warn === false)) {
+    h.innerHTML = '<div class="clia-ok">✓ 授权已更新，剩余 ' +
+      (st.daysLeft != null ? st.daysLeft.toFixed(1) + ' 天' : '—') + '</div>';
+    cliaBar('');
+    toast('授权成功');
+    return;
+  }
+  if (!lg.code) {
+    if (lg.err) { h.innerHTML = '<div class="empty">' + esc(lg.err) + '</div>'; return; }
+    h.innerHTML = modalSkel(3) + '<div class="hint">正在向钉钉申请授权码…</div>';
+    setTimeout(function () { cliaStart(); }, 2500);   // 码还没出来，稍后再取
+    return;
+  }
+  var link = lg.url || lg.urlNoCode || '';
+  h.innerHTML =
+    '<div class="clia-step">1. 用手机钉钉扫下面这段码，或在浏览器打开授权链接</div>' +
+    '<div class="clia-code">' + esc(lg.code) + '</div>' +
+    (link ? '<div style="text-align:center;margin:10px 0">' +
+      '<a class="ap-btn" style="display:inline-block;text-decoration:none" href="' +
+      esc(link) + '" target="_blank" rel="noopener">在钉钉中打开授权</a></div>' : '') +
+    '<div class="clia-step">2. 授权完成后这个窗口会自动关闭</div>' +
+    '<div class="hint" id="cliaWait">等待授权…（每 5 秒检查一次）</div>';
+  if (CLIA.poll) clearInterval(CLIA.poll);
+  CLIA.poll = setInterval(function () {
+    if (!$('cliaBody')) { clearInterval(CLIA.poll); CLIA.poll = null; return; }
+    api('/api/cli_auth').then(function (x) {
+      if (x && x.login && (x.login.done || x.login.busy === false && x.login.done)) {
+        clearInterval(CLIA.poll); CLIA.poll = null;
+        cliaPaint({ state: x, login: x.login });
+      }
+    }).catch(function () {});
+  }, 5000);
+}
+
+function cliaBoot() {
+  cliaCheck();
+  if (CLIA.timer) clearInterval(CLIA.timer);
+  CLIA.timer = setInterval(cliaCheck, 30 * 60 * 1000);
+}
+
 function enterApp() {
   $('loginView').hidden = true;
   $('appView').hidden = false;
@@ -424,6 +525,7 @@ function enterApp() {
   } else {
     loadState(); loadAll(); requestRefresh();
   }
+  cliaBoot();          // 钉钉 CLI 授权提醒（后台跑，不挡首屏）
   // ★ 进入看板就要显示同步条。
   //   原来 syncTick 只在【手动拉取】时才被调用，正常打开页面从不调用 ——
   //   于是 syncBar 一直带着 HTML 里的 hidden，同步条从来没出现过
@@ -1178,7 +1280,8 @@ function openAbn(flag) {
   var aq = ACCT ? 'acct=' + q(ACCT) + '&' : '';
   $('abnTitle').textContent = (ABN_LABEL[flag] || flag) + ' · 明细';
   $('abnMeta').textContent = '加载中…';
-  $('abnTbl').innerHTML = ''; $('abnMore').textContent = '';
+  $('abnTbl').innerHTML = '<tbody><tr><td colspan="9">' + modalSkel(6) + '</td></tr></tbody>';
+  $('abnMore').textContent = '';
   $('abnModal').hidden = false;
   api('/api/orders?' + aq + 'level=' + q(s.level) + '&key=' + q(s.key || '') +
       '&from=' + s.from + '&to=' + s.to + '&flag=' + q(flag) + '&limit=500')
@@ -3520,7 +3623,7 @@ function openOrder(tid) {
   if (!m || !tid) return;
   m.hidden = false;
   $('ordTitle').textContent = '运单 ' + tid;
-  $('ordBody').innerHTML = '<div class="hint">加载中…</div>';
+  $('ordBody').innerHTML = modalSkel(6);
   api('/api/order?trackingId=' + encodeURIComponent(tid) +
       (ACCT ? '&acct=' + q(ACCT) : ''))
     .then(function (j) {
@@ -3687,7 +3790,7 @@ function openVio() {
   if (!m) return;
   m.hidden = false;
   $('vioMeta').textContent = '加载中…';
-  $('vioTbl').innerHTML = '';
+  $('vioTbl').innerHTML = '<tbody><tr><td colspan="8">' + modalSkel(6) + '</td></tr></tbody>';
   api('/api/violation?range=3&limit=300' + (ACCT ? '&acct=' + q(ACCT) : ''))
     .then(function (j) {
       if (!j.ok) { $('vioMeta').textContent = j.error || '加载失败'; return; }
@@ -3883,13 +3986,17 @@ function renderAttCard() {
 }
 
 function openAtt() {
-  if (!ATT.data) { loadAtt(1); toast('正在取数…'); return; }
+  // ★ 2026-12-13：没数据也先弹壳（原来直接 toast 不弹，用户以为点坏了）
+  var sub0 = ATT.data
+    ? (esc((ATT.data.period || {}).name || '') + ' · ' +
+       esc(new Date(ATT.data.at * 1000).toTimeString().slice(0, 5)))
+    : '加载中…';
   applyModal({
-    head: '<b>出勤明细</b><em id="attSub">' + esc((ATT.data.period || {}).name || '') +
-      ' · ' + esc(new Date(ATT.data.at * 1000).toTimeString().slice(0, 5)) + '</em>',
-    body: '<div id="attBody"></div>'
+    head: '<b>出勤明细</b><em id="attSub">' + sub0 + '</em>',
+    body: '<div id="attBody">' + (ATT.data ? '' : modalSkel(8)) + '</div>'
   });
-  paintAtt($('attBody'));
+  if (ATT.data) paintAtt($('attBody'));
+  else loadAtt(1);
   if (!ATT.timer) {
     ATT.timer = setInterval(function () {
       if (!$('attBody')) { clearInterval(ATT.timer); ATT.timer = null; return; }
@@ -4197,11 +4304,13 @@ function renderDutyCard() {
 }
 
 function openDuty() {
+  // ★ 2026-12-13：弹窗先出来，没数据就骨架占位（有缓存则直接画）
   applyModal({
     head: '<b>值班预警</b><em id="dutySub"></em>',
-    body: '<div id="dutyBody"></div>'
+    body: '<div id="dutyBody">' + (DUTY.data ? '' : modalSkel(7)) + '</div>'
   });
-  paintDuty($('dutyBody'));
+  if (DUTY.data) paintDuty($('dutyBody'));
+  else loadDuty();            // 没缓存就立刻拉（骨架先顶着）
   dutyRestartTimer();
 }
 
@@ -4684,6 +4793,23 @@ function applyRunNow(btn) {
 }
 
 /* ---------- 明细弹窗 ---------- */
+/* ★★ 2026-12-13 23:20（用户「点设置先弹窗，数据后台加载就好，所有前端都要这样，
+   不然卡一下我多点几次体验很差，我宁愿进入页面后等加载」）：
+   统一约定：**弹窗永远先出来**，内容用骨架占位，数据回来再填。
+   任何 open* / 设置弹窗都不许 await 接口再弹。 */
+function modalSkel(rows) {
+  rows = rows || 6;
+  var out = '<div class="ap-skel">';
+  for (var i = 0; i < rows; i++) {
+    out += '<div class="ap-sk-row"><i></i><b></b></div>';
+  }
+  return out + '</div>';
+}
+
+function modalSkelSet(el, html) {
+  if (el) el.innerHTML = html;
+}
+
 function applyModal(html) {
   var old = $('apModal');
   if (old) old.parentNode.removeChild(old);
@@ -4865,6 +4991,13 @@ function openApply() {
     if (b0) b0.id = 'apBody';
     AP_CD.start();
   }
+  else {
+    // ★ 2026-12-13：没有缓存也先弹壳，别让用户觉得没反应
+    applyModal({
+      head: '<b>小休审批明细</b><em id="apSub">加载中…</em>',
+      body: '<div id="apBody">' + modalSkel(8) + '</div>'
+    });
+  }
   // ② 拉最新
   applyApi('?preview=1').then(function (j) {
     APPLY.data = j;
@@ -4903,6 +5036,11 @@ function openApplyCfg() {
   //   原来调 applyApi('')，后端会顺带打一次平台的「待审批列表」来数条数，
   //   跨境往返 0.8~2 秒（平台慢时更久），而设置弹窗根本不需要这个数。
   //   改成 cfgonly=1：后端直接返回配置，零平台请求。
+  // 先弹窗（骨架），配置回来再填 —— 点多少次都不会卡
+  applyModal({
+    head: '<b>小休审批设置</b><em>改完点保存即生效</em>',
+    body: '<div id="apCfgBody">' + modalSkel(7) + '</div>'
+  });
   applyApi('?cfgonly=1').then(function (j) {
     var cfg = j.cfg || {};
     APPLY_TEAMS = j.teams || [];
@@ -4924,9 +5062,9 @@ function openApplyCfg() {
         '<select class="ap-cpa" style="max-width:90px">' + opts(w.action) + '</select>' +
         '<button class="ap-del" onclick="this.parentNode.remove()">删</button></div>';
     }).join('');
-    applyModal({
-      head: '<b>小休审批设置</b><em>改完点保存即生效</em>',
-      body:
+    var host = $('apCfgBody');
+    if (!host) return;              // 用户已经关掉了
+    host.innerHTML =
         '<div class="ap-sec">管控站点<em style="font-weight:400;color:#94a3b8">不选 = 全部站点</em></div>' +
         '<div id="apSites" class="ap-sites">' + applySitesHtml(cfg.sites) + '</div>' +
         '<div style="margin:2px 0 4px"><button class="ap-btn ghost" onclick="applySitesPick(true)">全选</button>' +
@@ -4956,8 +5094,10 @@ function openApplyCfg() {
         '<div class="ap-pr"><span>拒绝理由</span>' +
         '<input id="apReason" type="text" value="' + esc(cfg.rejectReason || '') + '"></div>' +
         '<div class="ap-actions"><button class="ap-btn" onclick="applySaveCfg()">保存</button>' +
-        '<button class="ap-btn ghost" onclick="closeApplyModal()">取消</button></div>'
-    });
+        '<button class="ap-btn ghost" onclick="closeApplyModal()">取消</button></div>';
+  }).catch(function () {
+    var host = $('apCfgBody');
+    if (host) host.innerHTML = '<div class="hint">配置读取失败，请重试</div>';
   });
 }
 
