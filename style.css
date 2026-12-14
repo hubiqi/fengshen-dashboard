@@ -1491,3 +1491,29 @@ body.lock{overflow:hidden}
 .dvr-pos{margin-left:8px;font-style:normal;color:#8b93a1;font-size:11px}
 .dvr-pushed{margin-left:8px;font-style:normal;color:#0f766e;font-size:11px}
 .dvr-sub{font-style:normal;font-weight:400;color:#9aa1ab;font-size:12px;margin-left:4px}
+
+/* ── 配送轨迹弹窗（2026-12-15）────────────────────────────────── */
+.dvr-click{cursor:pointer}
+.dvr-click:active{background:#f5f8ff}
+.dvr-go{font-style:normal;float:right;color:#2563eb;font-weight:600;font-size:12px}
+.gt-meta{padding:4px 0 8px}
+.gt-addr{font-size:14px;font-weight:600;color:#111827;line-height:1.4}
+.gt-kv{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:#6b7280;margin-top:6px}
+.gt-kv b{color:#111827;font-weight:700}
+.gt-kv b.dvr-over{color:#c2410c}
+.gt-wrap{position:relative;border-radius:12px;overflow:hidden;
+  border:1px solid var(--line);background:#eef2f7}
+.gt-map{display:block;width:100%}
+.gt-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;
+  font-size:11.5px;color:#4b5563;padding:8px 2px 2px}
+.gt-dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:4px}
+.gt-line{width:16px;height:3px;border-radius:2px;display:inline-block;
+  background:#2563eb;margin-right:4px;vertical-align:2px}
+.gt-dash{width:18px;height:0;display:inline-block;margin-right:4px;
+  border-top:2px dashed #ef4444;vertical-align:3px}
+.gt-times{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.gt-time{display:flex;justify-content:space-between;align-items:center;
+  font-size:12.5px;padding:4px 2px;color:#374151}
+.gt-time span em{font-style:normal;color:#9aa1ab;font-size:11px;margin-left:6px}
+.gt-time b{font-variant-numeric:tabular-nums;color:#111827}
+.gt-foot{font-size:11px;color:#9aa1ab;padding-top:8px;line-height:1.5}

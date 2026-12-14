@@ -3476,7 +3476,9 @@ function gapRow(r) {
     t = ('0' + d0.getHours()).slice(-2) + ':' + ('0' + d0.getMinutes()).slice(-2);
   }
   var thr = (GAP.data && GAP.data.cfg && GAP.data.cfg.thresholdM) || 50;
-  return '<div class="dvr-item">' +
+  var act = ' onclick="openGapTrace(\'' + esc(r.trackingId || '') + '\',\'' +
+    esc(r.team || '') + '\')"';
+  return '<div class="dvr-item dvr-click"' + act + '>' +
     '<div class="dvr-1"><span class="dvr-seq">' + (r.seq ? '#' + esc(r.seq) : '') + '</span>' +
     '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
     '<span class="dvr-t">' + t + ' 送达</span></div>' +
@@ -3488,7 +3490,402 @@ function gapRow(r) {
       : ((r.posMs ? '定位 ' + gapTs(r.posMs) + ' → ' : '') +
          '送达 ' + gapTs(r.doneMs) +
          (r.lagSec != null ? '（差 ' + r.lagSec + ' 秒）' : ''))) + '</em>' +
-    (r.pushed ? '<em class="dvr-pushed">已推送</em>' : '') + '</div></div>';
+    (r.pushed ? '<em class="dvr-pushed">已推送</em>' : '') +
+    '<em class="dvr-go">看轨迹 ›</em></div></div>';
+}
+
+/* ── 送达轨迹弹窗（2026-12-15）────────────────────────────────────────
+   用户：「点击查看偏差记录单的时候，弹窗这个骑手的配送轨迹 + 收货地址，
+   像图片那种，只不过能看清楚一点。」
+
+   地图用**高德瓦片**（GCJ-02，和平台同一套坐标系）自己用 canvas 画，
+   不引任何地图 SDK：不需要 key、不受域名白名单限制、离线也能缓存。
+   轨迹点来自 queryHistoryLocations，关键点来自运单事件的 ocurredLocation。 */
+var GT = { d: null, z: 16, cx: 0, cy: 0, tiles: {}, cv: null, w: 0, h: 0, dpr: 1 };
+
+/* 经纬度 → 世界像素（Web Mercator） */
+function gtWorld(lat, lng, z) {
+  var n = Math.pow(2, z) * 256;
+  var s = Math.sin(lat * Math.PI / 180);
+  return [(lng + 180) / 360 * n,
+    (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
+}
+
+function gtTileUrl(z, x, y) {
+  var s = 1 + ((x + y) % 4);
+  return 'https://wprd0' + s + '.is.autonavi.com/appmaptile?x=' + x + '&y=' + y +
+    '&z=' + z + '&lang=zh_cn&size=1&scl=1&style=7';
+}
+
+function gtNum(v) { return (v == null || v === '' || isNaN(Number(v))) ? null : Number(v); }
+
+/* 收集所有要显示的点（轨迹 + 事件 + 取餐/收货/送达） */
+function gtPoints(d) {
+  var pts = [];
+  (d.track || []).forEach(function (p) {
+    var lat = gtNum(p[1]), lng = gtNum(p[2]);
+    if (lat && lng) pts.push([lat, lng]);
+  });
+  (d.events || []).forEach(function (e) {
+    if (e.lat && e.lng) pts.push([e.lat, e.lng]);
+  });
+  [d.take, d.give].forEach(function (p) {
+    if (p && gtNum(p.lat) && gtNum(p.lng)) pts.push([gtNum(p.lat), gtNum(p.lng)]);
+  });
+  return pts;
+}
+
+function openGapTrace(tid, team) {
+  applyModal({
+    head: '<b>配送轨迹</b><em id="gtInfo">加载中…</em>',
+    body: '<div id="gtBody">' + modalSkel(5) + '</div>'
+  });
+  var url = '/api/deliver/trace?acct=' + q(ACCT) + '&tid=' + q(tid) +
+    (team ? '&team=' + q(team) : '');
+  api(url).then(function (j) {
+    var host = document.getElementById('gtBody');
+    if (!host) return;
+    if (!j || !j.ok) {
+      host.innerHTML = '<div class="am-empty">' + esc((j && j.error) || '查询失败') +
+        '</div>';
+      return;
+    }
+    GT.d = j;
+    var o = j.order || {};
+    var hd = document.getElementById('gtInfo');
+    if (hd) {
+      hd.textContent = (o.site || '').replace(/^福州(市)?/, '') + ' · ' +
+        (o.knight || '') + (o.seq ? ' #' + o.seq : '');
+    }
+    host.innerHTML = gapTraceHtml(j);
+    var ts = gapTraceList(j);
+    var box = document.getElementById('gtTimes');
+    if (box) box.innerHTML = ts;
+    drawGapMap('gtMap', j);
+  }).catch(function (e) {
+    var host = document.getElementById('gtBody');
+    if (host) host.innerHTML = '<div class="am-empty">' + esc(String(e && e.message || e)) +
+      '</div>';
+  });
+}
+
+/* 事件状态 → 中文名 */
+function gtStateName(s) {
+  return ({ '10': '派单', '20': '接单', '80': '到店', '30': '取餐',
+    '40': '送达', '90': '取消' })[String(s)] || ('状态' + s);
+}
+
+function gapTraceHtml(j) {
+  var o = j.order || {};
+  var thr = (GAP.data && GAP.data.cfg && GAP.data.cfg.thresholdM) || 50;
+  var over = (o.gapM != null && o.gapM > thr);
+  var n = (j.track || []).length;
+  var head = '<div class="gt-meta">' +
+    '<div class="gt-addr">' + esc(o.addr || '（无收货地址）') + '</div>' +
+    '<div class="gt-kv">' +
+      '<span>偏差 <b class="' + (over ? 'dvr-over' : '') + '">' + gapM(o.gapM) + '</b></span>' +
+      '<span>轨迹点 <b>' + n + '</b></span>' +
+      (o.doneMs ? '<span>送达 <b>' + gapTs(o.doneMs) + '</b></span>' : '') +
+      (j.retailer ? '<span>商家 <b>' + esc(j.retailer) + '</b></span>' : '') +
+    '</div></div>';
+  var map = (n || (j.events || []).length)
+    ? '<div class="gt-wrap"><canvas id="gtMap" class="gt-map"></canvas></div>' +
+      '<div class="gt-legend">' +
+        '<i class="gt-dot" style="background:#22c55e"></i>取餐点' +
+        '<i class="gt-dot" style="background:#ef4444"></i>送达时定位' +
+        '<i class="gt-dot" style="background:#7c3aed"></i>收货地址' +
+        '<i class="gt-line"></i>骑行轨迹' +
+        '<i class="gt-dash"></i>偏差 ' + gapM(o.gapM) +
+      '</div>'
+    : '<div class="am-empty">平台没有返回轨迹点（可能超出历史保留期）</div>';
+  return head + map +
+    '<div class="gt-times" id="gtTimes"></div>' +
+    '<div class="gt-foot">轨迹来自平台骑手历史位置（' +
+      '事件关键点为骑手上报时刻的实际定位）</div>';
+}
+
+/* 关键时间线：接单 / 到店 / 取餐 / 送达，以及每段的坐标 */
+function gapTraceList(j) {
+  var evs = j.events || [];
+  if (!evs.length) return '';
+  var rows = evs.map(function (e) {
+    var extra = '';
+    if (e.state === '30' || e.state === '80') extra = '（到店/取餐点）';
+    if (e.state === '40') extra = '（点送达时定位）';
+    return '<div class="gt-time"><span>' + gtStateName(e.state) +
+      (extra ? '<em>' + extra + '</em>' : '') + '</span><b>' + gapTs(e.t) + '</b></div>';
+  });
+  return '<div class="gt-tl">' + rows.join('') + '</div>';
+}
+
+/* 经纬度 → 画布坐标（用 gtRedraw 设好的中心/缩放） */
+function gtPix(lat, lng) {
+  var p = gtWorld(lat, lng, GT.z);
+  return [p[0] - GT.left, p[1] - GT.top];
+}
+
+/* 画一个点 + 可选的黑底白字标签 */
+function gtDot(ctx, lat, lng, color, label, above, side, radius) {
+  if (!gtNum(lat) || !gtNum(lng)) return;
+  var c = gtPix(gtNum(lat), gtNum(lng));
+  ctx.beginPath();
+  ctx.arc(c[0], c[1], radius || 8, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#fff';
+  ctx.stroke();
+  if (!label) return;
+  ctx.font = '700 13px -apple-system,system-ui,sans-serif';
+  var tw = ctx.measureText(label).width;
+  var bx = (side === 'l') ? (c[0] - tw - 23) : (c[0] + 13);
+  var by = (above ? c[1] - 30 : c[1] + 8);
+  var maxX = (GT.w || 360) - tw - 18;
+  if (bx > maxX) bx = maxX;
+  if (bx < 6) bx = 6;
+  if (by < 4) by = 4;
+  if (by > (GT.h || 300) - 26) by = (GT.h || 300) - 26;
+  ctx.fillStyle = 'rgba(17,24,39,.82)';
+  ctx.beginPath();
+  var r = 5;
+  ctx.moveTo(bx + r, by);
+  ctx.arcTo(bx + tw + 12, by, bx + tw + 12, by + 20, r);
+  ctx.arcTo(bx + tw + 12, by + 20, bx, by + 20, r);
+  ctx.arcTo(bx, by + 20, bx, by, r);
+  ctx.arcTo(bx, by, bx + tw + 12, by, r);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.fillText(label, bx + 6, by + 14);
+}
+
+function gtRedraw() {
+  var cv = GT.cv, d = GT.d;
+  if (!cv || !d) return;
+  var ctx = cv.getContext('2d');
+  var w = GT.w, h = GT.h, dpr = GT.dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  /* 底图：按当前中心/缩放铺瓦片（异步加载，加载完自动重画） */
+  var T = 256, z = GT.z;
+  var left = GT.cx - w / 2, top = GT.cy - h / 2;
+  var x0 = Math.floor(left / T), x1 = Math.floor((left + w) / T);
+  var y0 = Math.floor(top / T), y1 = Math.floor((top + h) / T);
+  var max = Math.pow(2, z) - 1;
+  for (var tx = x0; tx <= x1; tx++) {
+    for (var ty = y0; ty <= y1; ty++) {
+      if (tx < 0 || ty < 0 || tx > max || ty > max) continue;
+      var key = z + '/' + tx + '/' + ty;
+      var img = GT.tiles[key];
+      var dx = Math.round(tx * T - left), dy = Math.round(ty * T - top);
+      if (img && img.complete && img.naturalWidth) {
+        ctx.drawImage(img, dx, dy, T, T);
+      } else {
+        if (!img) {
+          img = new Image();
+          img.onload = function () { gtRedraw(); };
+          img.src = gtTileUrl(z, tx, ty);
+          GT.tiles[key] = img;
+        }
+        ctx.fillStyle = '#eef2f7';
+        ctx.fillRect(dx, dy, T, T);
+      }
+    }
+  }
+  /* 经纬度 → 画布坐标（GT.left/GT.top 在 gtRedraw 开头设好） */
+  GT.left = left; GT.top = top;
+  /* 轨迹线：先白描边再蓝线，小路也看得清 */
+  var tr = (d.track || []).filter(function (p) { return gtNum(p[1]) && gtNum(p[2]); });
+  if (tr.length > 1) {
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    [['#ffffff', 7], ['#2563eb', 3.5]].forEach(function (st) {
+      ctx.beginPath();
+      tr.forEach(function (p, i) {
+        var c = gtPix(gtNum(p[1]), gtNum(p[2]));
+        if (i === 0) ctx.moveTo(c[0], c[1]); else ctx.lineTo(c[0], c[1]);
+      });
+      ctx.strokeStyle = st[0];
+      ctx.lineWidth = st[1];
+      ctx.stroke();
+    });
+  }
+  /* 偏差虚线：送达时定位 → 收货地址 */
+  var e40 = null;
+  (d.events || []).forEach(function (e) { if (e.state === '40') e40 = e; });
+  if (e40 && e40.lat && d.give) {
+    var a = gtPix(e40.lat, e40.lng), b = gtPix(gtNum(d.give.lat), gtNum(d.give.lng));
+    ctx.save();
+    ctx.setLineDash([6, 5]);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+    ctx.restore();
+  }
+  /* 事件点：接单/到店 灰；取餐 绿；送达 红 */
+  /* ★ 顺序：收货地址先画、送达点后画 —— 12 米在屏幕上只差 1 像素，
+     送达点必须压在最上面并且是红环，否则被紫点完全盖住看不出差别。 */
+  if (d.give) gtDot(ctx, gtNum(d.give.lat), gtNum(d.give.lng), '#7c3aed', '收货地址', false, 'r');
+  (d.events || []).forEach(function (e) {
+    if (e.state === '30') gtDot(ctx, e.lat, e.lng, '#22c55e', '取餐', true, 'r');
+    else if (e.lat && e.state !== '40' && e.state !== '80') {
+      gtDot(ctx, e.lat, e.lng, '#94a3b8', null, false, 'r', 6);
+    }
+  });
+  var _e40 = null;
+  (d.events || []).forEach(function (e) { if (e.state === '40') _e40 = e; });
+  if (_e40 && gtNum(_e40.lat)) {
+    var _p = gtPix(gtNum(_e40.lat), gtNum(_e40.lng));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(_p[0], _p[1], 11, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(239,68,68,.28)';
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#ef4444';
+    ctx.stroke();
+    ctx.restore();
+    gtDot(ctx, _e40.lat, _e40.lng, '#ef4444', '送达时定位 ' + (d.gapM != null ? d.gapM + '米' : ''),
+          false, 'l', 5);
+  }
+  /* 比例尺 */
+  var metersPerPx = 156543.03392 * Math.cos(26 * Math.PI / 180) / Math.pow(2, z);
+  var barM = 200, barPx = barM / metersPerPx;
+  if (barPx > w * 0.5) { barM = 100; barPx = barM / metersPerPx; }
+  if (barPx < 40) { barM = 500; barPx = barM / metersPerPx; }
+  ctx.strokeStyle = 'rgba(17,24,39,.65)';
+  ctx.lineWidth = 2;
+  var by2 = h - 14, bx2 = 14;
+  ctx.beginPath();
+  ctx.moveTo(bx2, by2); ctx.lineTo(bx2 + barPx, by2);
+  ctx.moveTo(bx2, by2 - 4); ctx.lineTo(bx2, by2 + 4);
+  ctx.moveTo(bx2 + barPx, by2 - 4); ctx.lineTo(bx2 + barPx, by2 + 4);
+  ctx.stroke();
+  ctx.font = '600 11px -apple-system,system-ui,sans-serif';
+  ctx.fillStyle = 'rgba(17,24,39,.75)';
+  ctx.fillText(barM + ' 米', bx2 + 2, by2 - 7);
+  gtInset(ctx, d, w, h);
+}
+
+/* ── 送达点特写（右下小窗）───────────────────────────────────────
+   偏差只有十几米时，主图上一个像素就到头了，看不出「送达点 vs 收货地址」。
+   所以右下角叠一个 18 级的小窗，只画这两个点 + 最后一段轨迹。 */
+function gtInset(ctx, d, w, h) {
+  var e40 = null;
+  (d.events || []).forEach(function (e) { if (e.state === '40') e40 = e; });
+  if (!e40 || !gtNum(e40.lat) || !d.give) return;
+  var glat = gtNum(d.give.lat), glng = gtNum(d.give.lng);
+  if (!gtNum(glat)) return;
+  var SW = 118, SH = 118, pad = 12;
+  var ox = w - SW - pad, oy = h - SH - pad;
+  if (ox < 8 || oy < 8) return;
+  var z = Math.min(18, GT.z + 4);
+  var cw = gtWorld(glat, glng, z);
+  /* 让两个点都在小窗里：中心取两点中点 */
+  var e0 = gtWorld(gtNum(e40.lat), gtNum(e40.lng), z);
+  var cx = (cw[0] + e0[0]) / 2, cy = (cw[1] + e0[1]) / 2;
+  var left = cx - SW / 2, top = cy - SH / 2;
+  var T = 256, max = Math.pow(2, z) - 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ox, oy, SW, SH);
+  ctx.clip();
+  ctx.fillStyle = '#eef2f7';
+  ctx.fillRect(ox, oy, SW, SH);
+  var tx0 = Math.floor(left / T), tx1 = Math.floor((left + SW) / T);
+  var ty0 = Math.floor(top / T), ty1 = Math.floor((top + SH) / T);
+  for (var tx = tx0; tx <= tx1; tx++) {
+    for (var ty = ty0; ty <= ty1; ty++) {
+      if (tx < 0 || ty < 0 || tx > max || ty > max) continue;
+      var key = z + '/' + tx + '/' + ty;
+      var img = GT.tiles[key];
+      var dx = Math.round(ox + tx * T - left), dy = Math.round(oy + ty * T - top);
+      if (img && img.complete && img.naturalWidth) {
+        ctx.drawImage(img, dx, dy, T, T);
+      } else {
+        if (!img) {
+          img = new Image();
+          img.onload = function () { gtRedraw(); };
+          img.src = gtTileUrl(z, tx, ty);
+          GT.tiles[key] = img;
+        }
+      }
+    }
+  }
+  var _ep = gtWorld(gtNum(e40.lat), gtNum(e40.lng), z);
+  var _gp = gtWorld(glat, glng, z);
+  var P2 = [ox + _ep[0] - left, oy + _ep[1] - top];
+  var G2 = [ox + _gp[0] - left, oy + _gp[1] - top];
+  /* 两点连线（偏差） */
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(P2[0], P2[1]); ctx.lineTo(G2[0], G2[1]); ctx.stroke();
+  ctx.setLineDash([]);
+  [[G2, '#7c3aed', 6], [P2, '#ef4444', 5]].forEach(function (it) {
+    ctx.beginPath();
+    ctx.arc(it[0][0], it[0][1], it[2], 0, Math.PI * 2);
+    ctx.fillStyle = it[1];
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+  });
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(17,24,39,.28)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.rect(ox, oy, SW, SH);
+  ctx.stroke();
+  ctx.font = '600 10.5px -apple-system,system-ui,sans-serif';
+  var lbl = '送达点特写 ×' + Math.pow(2, z - GT.z).toFixed(0);
+  var tw2 = ctx.measureText(lbl).width;
+  ctx.fillStyle = 'rgba(17,24,39,.72)';
+  ctx.beginPath();
+  ctx.rect(ox, oy, tw2 + 12, 17);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.fillText(lbl, ox + 6, oy + 12.5);
+}
+
+function drawGapMap(id, d) {
+  GT.d = d;                       // gtRedraw 靠它取数据
+  var cv = document.getElementById(id);
+  if (!cv) return;
+  var pts = gtPoints(d);
+  if (!pts.length) return;
+  /* 选缩放：让所有点都落在画布 88% × 76% 内，优先看得清（最多 17 级） */
+  var cvw = cv.clientWidth || (cv.parentNode && cv.parentNode.clientWidth) || 320;
+  var cvh = Math.max(240, Math.min(420, Math.round(window.innerHeight * 0.42)));
+  var dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(cvw * dpr);
+  cv.height = Math.round(cvh * dpr);
+  cv.style.width = cvw + 'px';
+  cv.style.height = cvh + 'px';
+  GT.cv = cv; GT.w = cvw; GT.h = cvh; GT.dpr = dpr;
+  var lats = pts.map(function (p) { return p[0]; }),
+      lngs = pts.map(function (p) { return p[1]; });
+  var laMin = Math.min.apply(null, lats), laMax = Math.max.apply(null, lats);
+  var loMin = Math.min.apply(null, lngs), loMax = Math.max.apply(null, lngs);
+  var z = 17;
+  for (; z > 12; z--) {
+    var a = gtWorld(laMax, loMin, z), b = gtWorld(laMin, loMax, z);
+    if (Math.abs(b[0] - a[0]) <= cvw * 0.86 && Math.abs(b[1] - a[1]) <= cvh * 0.74) break;
+  }
+  GT.z = z;
+  var m = gtWorld((laMin + laMax) / 2, (loMin + loMax) / 2, z);
+  GT.cx = m[0];
+  GT.cy = m[1];
+  gtRedraw();
+  /* 手机横放/竖放变化时重排 */
+  if (!GT._bound) {
+    GT._bound = true;
+    window.addEventListener('orientationchange', function () {
+      if (GT.d) drawGapMap('gtMap', GT.d);
+    });
+  }
 }
 
 function openDeliver(tab) {
