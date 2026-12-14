@@ -3053,6 +3053,7 @@ var ALERT_ALL = false;
 function alertsShowAll() {
   ALERT_ALL = !ALERT_ALL;
   if (HOME.alerts) renderAlerts(HOME.alerts);
+  loadDeliver();
 }
 function setView(v) {
   HOME.view = (v === 'ops') ? 'ops' : 'home';
@@ -3392,6 +3393,192 @@ function alertPick(a, key) {
   });  return shown;
 }
 
+/* ═══════════════ 配送中（全部配送单）+ 送达定位偏差（2026-12-14）
+   数据来自 /api/deliver：
+     delivering  = 当前配送中的全部单（含实时距顾客，米）
+     gaps        = 今天已送达单里记录到的偏差（无人点送达时也有记录）
+     cfg         = 阈值 / 推送群 / 开关
+   ⚠ 纪律：只在这一区渲染，取数在 loadDeliver()。 */
+var GAP = { data: null, tab: 'del', at: 0 };
+
+function loadDeliver() {
+  api('/api/deliver?acct=' + q(ACCT)).then(function (j) {
+    if (j && j.ok) { GAP.data = j; GAP.at = Date.now(); deliverLine(); }
+  }).catch(function () {});
+}
+
+function gapM(v) {
+  if (v == null || !isFinite(v)) return '—';
+  return v >= 1000 ? (v / 1000).toFixed(1) + 'km' : Math.round(v) + 'm';
+}
+
+function deliverLine() {
+  var host = document.getElementById('hmDeliver');
+  if (!host) return;
+  var d = GAP.data;
+  if (!d || !d.ok) {
+    host.innerHTML = '<div class="dvr-line"><span class="lbl">配送中</span>' +
+      '<span class="val">—</span></div>';
+    return;
+  }
+  var thr = (d.cfg && d.cfg.thresholdM) || 50;
+  var over = d.overN || 0;
+  var gs = (d.stat && d.stat.over) || 0;
+  host.innerHTML = '<div class="dvr-line" onclick="openDeliver(\'del\')">' +
+    '<span class="lbl">配送中 <b>' + (d.deliveringN || 0) + '</b> 单' +
+    (over ? '<em class="dvr-warn">' + over + ' 单已超 ' + thr + 'm</em>' : '') +
+    '</span><span class="val">今日偏差 ' + gs + ' 单 ›</span></div>';
+}
+
+function deliverRow(r) {
+  var seq = r.seq ? '#' + r.seq : (r.trackingId || '').slice(-6);
+  var used = (r.usedMin != null) ? ('已用 ' + r.usedMin + ' 分') : '';
+  var left = '';
+  if (r.promise) {
+    var m = Math.round((r.promise - Date.now()) / 60000);
+    left = m >= 0 ? ('剩 ' + m + ' 分') : ('超时 ' + (-m) + ' 分');
+  }
+  var dist = (r.distCust == null)
+    ? '<em class="dvr-no">位置/地址待采</em>'
+    : '<b class="' + (r.distCust > ((GAP.data && GAP.data.cfg && GAP.data.cfg.thresholdM) || 50) ? 'dvr-over' : '') +
+      '">距顾客 ' + gapM(r.distCust) + '</b>';
+  return '<div class="dvr-item">' +
+    '<div class="dvr-1"><span class="dvr-seq">' + esc(seq) + '</span>' +
+    '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
+    '<span class="dvr-t">' + used + (left ? ' · ' + left : '') + '</span></div>' +
+    '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
+    '<div class="dvr-3">' + dist + '</div></div>';
+}
+
+function gapRow(r) {
+  var t = '';
+  if (r.doneMs) {
+    var d0 = new Date(r.doneMs);
+    t = ('0' + d0.getHours()).slice(-2) + ':' + ('0' + d0.getMinutes()).slice(-2);
+  }
+  var thr = (GAP.data && GAP.data.cfg && GAP.data.cfg.thresholdM) || 50;
+  return '<div class="dvr-item">' +
+    '<div class="dvr-1"><span class="dvr-seq">' + (r.seq ? '#' + esc(r.seq) : '') + '</span>' +
+    '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
+    '<span class="dvr-t">' + t + ' 送达</span></div>' +
+    '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
+    '<div class="dvr-3"><b class="' + (r.gapM > thr ? 'dvr-over' : '') + '">偏差 ' +
+    gapM(r.gapM) + '</b>' + (r.lagSec != null ? '<em class="dvr-no"> · 采样滞后 ' +
+    r.lagSec + 's</em>' : '') + (r.pushed ? ' · 已推送' : '') + '</div></div>';
+}
+
+function openDeliver(tab) {
+  GAP.tab = tab || GAP.tab || 'del';
+  applyModal({
+    head: '配送中 · 送达定位偏差',
+    body: '<div id="dvrBody">' + modalSkel(4) + '</div>'
+  });
+  api('/api/deliver?acct=' + q(ACCT)).then(function (j) {
+    var host = document.getElementById('dvrBody');
+    if (!host) return;
+    if (!j || !j.ok) {
+      host.innerHTML = '<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>';
+      return;
+    }
+    GAP.data = j;
+    deliverLine();
+    var thr = (j.cfg && j.cfg.thresholdM) || 50;
+    var dl = j.delivering || [], gp = j.gaps || [];
+    var tabs = '<div class="am-tabs">' +
+      '<button class="am-tab' + (GAP.tab === 'del' ? ' on' : '') +
+      '" onclick="dvrTab(\'del\')">配送中<b>' + dl.length + '</b></button>' +
+      '<button class="am-tab' + (GAP.tab === 'gap' ? ' on' : '') +
+      '" onclick="dvrTab(\'gap\')">偏差记录<b>' + ((j.stat && j.stat.n) || 0) +
+      '</b></button></div>';
+    var list, empty;
+    if (GAP.tab === 'del') {
+      list = dl.map(deliverRow).join('');
+      empty = '当前没有配送中的单';
+    } else {
+      list = gp.map(gapRow).join('');
+      empty = '今天还没记录到偏差（送达单会在这里出现）';
+    }
+    host.innerHTML = tabs +
+      '<div class="dvr-cfg">阈值 ' + thr + ' 米 · 今日超阈值 <b>' +
+        ((j.stat && j.stat.over) || 0) + '</b> 单 · 平均 ' +
+        ((j.stat && j.stat.avg != null) ? j.stat.avg + ' 米' : '—') +
+        ' · 采样 ' + ((j.cfg && j.cfg.sampleSec) || 10) + 's' +
+        (j.cfg && j.cfg.group ? ' · 推送到「' + esc(j.cfg.groupName || '已配置群') + '」' : ' · 未配置推送群') +
+      '</div>' +
+      '<div class="am-list">' + (list || '<div class="am-empty">' + empty + '</div>') + '</div>' +
+      '<div class="am-foot"><span>' + ((j.cfg && j.cfg.enabled) ? '采样中' : '已关闭采样') +
+      '</span><button class="ap-btn ghost" onclick="openGapCfg()">设置</button></div>';
+  }).catch(function () {
+    var host = document.getElementById('dvrBody');
+    if (host) host.innerHTML = '<div class="am-empty">取数失败</div>';
+  });
+}
+
+function dvrTab(t) {
+  GAP.tab = t;
+  openDeliver(t);
+}
+
+function openGapCfg() {
+  var c = (GAP.data && GAP.data.cfg) || {};
+  applyModal({
+    head: '送达偏差设置',
+    body: '<div id="gcBody"><div class="dt-tip">阈值：骑手点「送达」时的定位与收货地址' +
+      '直线距离超过这个值就算偏差（默认 50 米）。\n采样间隔：每站多久采一次骑手位置，' +
+      '越小越准、对平台压力越大（默认 10 秒）。</div>' +
+      '<div class="dt-row"><span>开启采样</span>' +
+      '<input type="checkbox" id="gcEn"' + (c.enabled === false ? '' : ' checked') + '></div>' +
+      '<div class="dt-row"><span>自动推送</span>' +
+      '<input type="checkbox" id="gcPush"' + (c.autoPush === false ? '' : ' checked') + '></div>' +
+      '<div class="dt-row"><span>阈值（米）</span>' +
+      '<input class="dt-in" id="gcThr" type="number" value="' + (c.thresholdM || 50) + '"></div>' +
+      '<div class="dt-row"><span>采样间隔（秒）</span>' +
+      '<input class="dt-in" id="gcSec" type="number" value="' + (c.sampleSec || 10) + '"></div>' +
+      '<div class="dt-row"><span>推送群</span>' +
+      '<select class="dt-in" id="gcGrp"><option value="">（不推送）</option></select></div>' +
+      '<div class="am-foot"><button class="ap-btn" onclick="saveGapCfg()">保存</button></div>' +
+      '</div>'
+  });
+  api('/api/deliver/groups').then(function (j) {
+    var sel = document.getElementById('gcGrp');
+    if (!sel || !j || !j.ok) return;
+    var cur = c.group || '';
+    (j.groups || []).forEach(function (g) {
+      var o = document.createElement('option');
+      o.value = g.id;
+      o.textContent = g.name + (g.n ? '（' + g.n + '人）' : '');
+      if (g.id === cur) o.selected = true;
+      sel.appendChild(o);
+    });
+    if (cur && !sel.value) {
+      var o2 = document.createElement('option');
+      o2.value = cur; o2.textContent = c.groupName || ('当前：' + cur);
+      o2.selected = true; sel.appendChild(o2);
+    }
+  }).catch(function () {});
+}
+
+function saveGapCfg() {
+  var g = document.getElementById('gcGrp');
+  var grpName = g && g.selectedIndex >= 0 ? g.options[g.selectedIndex].textContent : '';
+  var body = {
+    enabled: document.getElementById('gcEn').checked,
+    autoPush: document.getElementById('gcPush').checked,
+    thresholdM: Number(document.getElementById('gcThr').value || 50),
+    sampleSec: Number(document.getElementById('gcSec').value || 10),
+    group: g ? g.value : '',
+    groupName: (grpName || '').replace(/（.*?）/g, '')
+  };
+  body._acct = ACCT;
+  api('/api/deliver/cfg?acct=' + q(ACCT), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }).then(function (j) {
+    if (j && j.ok) { GAP.data = null; toast('已保存'); loadDeliver(); openDeliver(GAP.tab); }
+    else toast((j && j.error) || '保存失败');
+  }).catch(function () { toast('保存失败'); });
+}
+
 function renderAlerts(a) {
   var host = document.getElementById('hmAlerts');
   if (!host) return;
@@ -3426,7 +3613,9 @@ function renderAlerts(a) {
     wb('urge', '催单', w4.urge, 'w-urge') +
     wb('cxl', '取消', w4.cancel, 'w-cxl') +
     wb('rush', '急单', w4.rush, 'w-rush') +
-    wb('exc', '异常', w4.exc, 'w-exc') + '</div>';
+    wb('exc', '异常', w4.exc, 'w-exc') + '</div>' +
+    '<div id="hmDeliver"><div class="dvr-line"><span class="lbl">配送中</span>' +
+    '<span class="val">—</span></div></div>';
   if (!risk.length) {
     host.innerHTML = '<section class="hm-sec">' + head + statHtml +
       '<div class="hm-row"><span class="lbl">' + (a.total ? '全部准时，无超时风险' : (a.msg || '暂无在途订单')) +
