@@ -3408,6 +3408,14 @@ function loadDeliver() {
   }).catch(function () {});
 }
 
+/* 毫秒 → HH:MM:SS（本地时区，看板都是北京时间） */
+function gapTs(ms) {
+  if (!ms) return '—';
+  var d = new Date(Number(ms));
+  return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) +
+    ':' + ('0' + d.getSeconds()).slice(-2);
+}
+
 function gapM(v) {
   if (v == null || !isFinite(v)) return '—';
   return v >= 1000 ? (v / 1000).toFixed(1) + 'km' : Math.round(v) + 'm';
@@ -3427,8 +3435,10 @@ function deliverLine() {
   var thr = (d.cfg && d.cfg.thresholdM) || 50;
   var over = d.overN || 0;
   var gs = (d.stat && d.stat.over) || 0;
+  var tp = d.transit || {};
   host.innerHTML = '<div class="dvr-line" onclick="openDeliver(\'del\')">' +
     '<span class="lbl">配送中 <b>' + (d.deliveringN || 0) + '</b> 单' +
+    (tp.total ? '<i class="dvr-sub">/ 在途 ' + tp.total + '</i>' : '') +
     (over ? '<em class="dvr-warn">' + over + ' 单已超 ' + thr + 'm</em>' : '') +
     '</span><span class="val">今日偏差 ' + gs + ' 单 ›</span></div>';
 }
@@ -3445,12 +3455,18 @@ function deliverRow(r) {
     ? '<em class="dvr-no">位置/地址待采</em>'
     : '<b class="' + (r.distCust > ((GAP.data && GAP.data.cfg && GAP.data.cfg.thresholdM) || 50) ? 'dvr-over' : '') +
       '">距顾客 ' + gapM(r.distCust) + '</b>';
+  /* ★ 2026-12-15（用户「把最后定位时间标注在详情里」）：
+     能看到距离是多少秒前的定位算出来的，才知道这个距离可不可信。 */
+  var posTxt = r.posMs
+    ? '<em class="dvr-pos">定位 ' + gapTs(r.posMs) + '（' +
+      (r.posAge == null ? '—' : r.posAge + ' 秒前') + '）</em>'
+    : '<em class="dvr-pos dvr-no">尚无定位采样</em>';
   return '<div class="dvr-item">' +
     '<div class="dvr-1"><span class="dvr-seq">' + esc(seq) + '</span>' +
     '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
     '<span class="dvr-t">' + used + (left ? ' · ' + left : '') + '</span></div>' +
     '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
-    '<div class="dvr-3">' + dist + '</div></div>';
+    '<div class="dvr-3">' + dist + posTxt + '</div></div>';
 }
 
 function gapRow(r) {
@@ -3466,8 +3482,11 @@ function gapRow(r) {
     '<span class="dvr-t">' + t + ' 送达</span></div>' +
     '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
     '<div class="dvr-3"><b class="' + (r.gapM > thr ? 'dvr-over' : '') + '">偏差 ' +
-    gapM(r.gapM) + '</b>' + (r.lagSec != null ? '<em class="dvr-no"> · 采样滞后 ' +
-    r.lagSec + 's</em>' : '') + (r.pushed ? ' · 已推送' : '') + '</div></div>';
+    gapM(r.gapM) + '</b><em class="dvr-pos">' +
+    (r.posMs ? '定位 ' + gapTs(r.posMs) + ' → ' : '') +
+    '送达 ' + gapTs(r.doneMs) +
+    (r.lagSec != null ? '（差 ' + r.lagSec + ' 秒）' : '') + '</em>' +
+    (r.pushed ? '<em class="dvr-pushed">已推送</em>' : '') + '</div></div>';
 }
 
 function openDeliver(tab) {
@@ -3487,6 +3506,7 @@ function openDeliver(tab) {
     deliverLine();
     var thr = (j.cfg && j.cfg.thresholdM) || 50;
     var dl = j.delivering || [], gp = j.gaps || [];
+    var tr = j.transit || {};
     var tabs = '<div class="am-tabs">' +
       '<button class="am-tab' + (GAP.tab === 'del' ? ' on' : '') +
       '" onclick="dvrTab(\'del\')">配送中<b>' + dl.length + '</b></button>' +
@@ -3502,6 +3522,10 @@ function openDeliver(tab) {
       empty = '今天还没记录到偏差（送达单会在这里出现）';
     }
     host.innerHTML = tabs +
+      '<div class="dvr-cfg">配送中 = 平台「已取货、正在送」的单（state 30）。' +
+        '在途共 <b>' + (tr.total || 0) + '</b> 单：待分配 ' + (tr['10'] || 0) +
+        ' · 待到店 ' + (tr['20'] || 0) + ' · 待取货 ' + (tr['80'] || 0) +
+        ' · <b>配送中 ' + (tr['30'] || 0) + '</b></div>' +
       '<div class="dvr-cfg">阈值 ' + thr + ' 米 · 今日超阈值 <b>' +
         ((j.stat && j.stat.over) || 0) + '</b> 单 · 平均 ' +
         ((j.stat && j.stat.avg != null) ? j.stat.avg + ' 米' : '—') +

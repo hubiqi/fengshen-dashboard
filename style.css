@@ -1488,3 +1488,6 @@ body.lock{overflow:hidden}
 .dvr-no{font-style:normal;color:#a1a8b3}
 .dt-in{padding:6px 8px;border:1px solid var(--line);border-radius:8px;
   font-size:13px;width:120px;background:#fff}
+.dvr-pos{margin-left:8px;font-style:normal;color:#8b93a1;font-size:11px}
+.dvr-pushed{margin-left:8px;font-style:normal;color:#0f766e;font-size:11px}
+.dvr-sub{font-style:normal;font-weight:400;color:#9aa1ab;font-size:12px;margin-left:4px}
