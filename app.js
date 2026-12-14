@@ -5050,6 +5050,7 @@ var AP_CD = {
 
 function closeApplyModal() {
   AP_CD.stop();
+  AP_MODE = '';
   if (AP_REFRESH) AP_REFRESH.stop();
   var d = $('apModal');
   if (d) d.parentNode.removeChild(d);
@@ -5170,7 +5171,16 @@ function paintApplyModal(j) {
   AP_CD.start();
 }
 
+/* ★★ 2026-12-14（用户「点进小休申请模块立刻点设置，过两秒又弹回小休申请页面，
+   要再点一次设置」）：
+   原因 —— openApply() 的详情请求（?preview=1 要打平台，1~2 秒）回来时，
+   弹窗已经被设置页替换掉了，它发现 `#apBody` 不存在，就【重新弹一次详情弹窗】。
+   现在用一个模式标记：只有当前确实停在「明细」页才允许重画/重开，
+   打开设置时立刻把标记改成 cfg 并停掉 10 秒定时刷新。 */
+var AP_MODE = '';          // '' | 'detail' | 'cfg'
+
 function openApply() {
+  AP_MODE = 'detail';
   // ① 秒开：有缓存立刻画
   if (APPLY.data && (APPLY.data.plan || APPLY.data.recent)) {
     applyModal({
@@ -5193,6 +5203,7 @@ function openApply() {
   applyApi('?preview=1').then(function (j) {
     APPLY.data = j;
     renderApplyCard();
+    if (AP_MODE !== 'detail') return;     // 用户已经切到设置 / 关掉了
     if (!$('apBody')) {
       applyModal({
         head: '<b>小休审批明细</b><em id="apSub"></em>',
@@ -5204,9 +5215,11 @@ function openApply() {
     if (!AP_REFRESH.timer) {
       AP_REFRESH.timer = setInterval(function () {
         if (!$('apModal')) { AP_REFRESH.stop(); return; }
+        if (AP_MODE !== 'detail') return;       // 停在设置页不刷明细
         applyApi('?preview=1').then(function (k) {
           APPLY.data = k;
           renderApplyCard();
+          if (AP_MODE !== 'detail') return;
           paintApplyModal(k);
         });
       }, 10000);
@@ -5313,6 +5326,8 @@ function openApplyCfg() {
   // ★★ 2026-12-14（用户「点击完还是会卡顿下才出来…可以先显示同步中」）：
   //   先弹窗；有本地缓存就**立刻**把上次的配置画出来（右上角写「同步中…」），
   //   接口回来再覆盖一次。没有缓存就骨架 + 「同步中…」，绝不让点击像没反应。
+  AP_MODE = 'cfg';
+  if (AP_REFRESH) AP_REFRESH.stop();
   var cached = applyCfgCached();
   applyModal({
     head: '<b>小休审批设置</b><em id="apCfgSync">' + (cached ? '同步中…' : '加载中…') + '</em>',
