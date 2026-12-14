@@ -3483,9 +3483,11 @@ function gapRow(r) {
     '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
     '<div class="dvr-3"><b class="' + (r.gapM > thr ? 'dvr-over' : '') + '">偏差 ' +
     gapM(r.gapM) + '</b><em class="dvr-pos">' +
-    (r.posMs ? '定位 ' + gapTs(r.posMs) + ' → ' : '') +
-    '送达 ' + gapTs(r.doneMs) +
-    (r.lagSec != null ? '（差 ' + r.lagSec + ' 秒）' : '') + '</em>' +
+    (r.posSrc === 'trace'
+      ? '送达 ' + gapTs(r.doneMs) + ' · 送达时定位'
+      : ((r.posMs ? '定位 ' + gapTs(r.posMs) + ' → ' : '') +
+         '送达 ' + gapTs(r.doneMs) +
+         (r.lagSec != null ? '（差 ' + r.lagSec + ' 秒）' : ''))) + '</em>' +
     (r.pushed ? '<em class="dvr-pushed">已推送</em>' : '') + '</div></div>';
 }
 
