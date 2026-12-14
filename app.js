@@ -3795,8 +3795,8 @@ function gtApplyView() {
     if (pts.length) {
       var la = pts.reduce(function (a, p) { return a + p[0]; }, 0) / pts.length;
       var lo = pts.reduce(function (a, p) { return a + p[1]; }, 0) / pts.length;
-      GT.z = 18;
-      var m = gtWorld(la, lo, 18);
+      GT.z = 17;                     // 2026-12-15 用户「特写小一档」：18 → 17
+      var m = gtWorld(la, lo, 17);
       GT.cx = m[0]; GT.cy = m[1];
     } else {
       GT.z = GT.fitZ; GT.cx = GT.fitCx; GT.cy = GT.fitCy;
