@@ -3608,7 +3608,7 @@ function gapTraceHtml(j) {
         '<i class="gt-dot" style="background:#ef4444"></i>送达时定位' +
         '<i class="gt-dot" style="background:#7c3aed"></i>收货地址' +
         '<i class="gt-line" style="background:#2563eb"></i>送达前' +
-        '<i class="gt-line" style="background:#22c55e"></i>送达时' +
+        '<i class="gt-line" style="background:#22c55e"></i>送达±60秒' +
         '<i class="gt-line" style="background:#f59e0b"></i>送达后' +
         '<i class="gt-dash"></i>偏差 ' + gapM(o.gapM) +
       '</div>'
@@ -3644,16 +3644,14 @@ function gtMix(a, b, r) {
     Math.round(A[1] + (B[1] - A[1]) * r) + ',' +
     Math.round(A[2] + (B[2] - A[2]) * r) + ')';
 }
-/* 轨迹配色：以「点送达」时刻为分水岭 —— 送达瞬间=绿，往前越早越蓝，往后越晚越黄 */
+/* 轨迹配色（纯三色，不渐变）：
+   送达前后 60 秒内 = 绿（方便一眼看出点送达那一段）
+   更早 = 蓝    更晚 = 黄 */
 function gtTrackColor(t, tFirst, t40, tLast) {
   if (!t40) return '#2563eb';
-  if (t <= t40) {
-    var a = (t40 - t) / Math.max(1, t40 - tFirst);
-    return gtMix('#22c55e', '#2563eb', a);
-  }
-  /* 送达后 60 秒内走完 绿→黄，避免窗口很长时黄段几乎看不出来 */
-  var b = (t - t40) / Math.max(1, Math.min(tLast - t40, 60000));
-  return gtMix('#22c55e', '#f59e0b', b);
+  if (t < t40 - 60000) return '#2563eb';
+  if (t > t40 + 60000) return '#f59e0b';
+  return '#22c55e';
 }
 
 /* 经纬度 → 画布坐标（用 gtRedraw 设好的中心/缩放） */
@@ -3663,6 +3661,24 @@ function gtPix(lat, lng) {
 }
 
 /* 画一个点 + 可选的黑底白字标签 */
+/* 候选标签框的「冲突分」：压到轨迹段 +2/段，压到已放标签 +50 */
+function gtLabelScore(x, y, w, h) {
+  var sc = 0, px = GT.trpx || [];
+  var rr = 5;
+  for (var i = 0; i < px.length - 1; i++) {
+    var a = px[i], b = px[i + 1];
+    if (Math.max(a[0], b[0]) < x - rr || Math.min(a[0], b[0]) > x + w + rr) continue;
+    if (Math.max(a[1], b[1]) < y - rr || Math.min(a[1], b[1]) > y + h + rr) continue;
+    sc += 2;
+  }
+  var lb = GT.lblBoxes || [];
+  for (var k = 0; k < lb.length; k++) {
+    var q = lb[k];
+    if (!(x + w < q[0] || x > q[0] + q[2] || y + h < q[1] || y > q[1] + q[3])) sc += 50;
+  }
+  return sc;
+}
+
 function gtDot(ctx, lat, lng, color, label, above, side, radius) {
   if (!gtNum(lat) || !gtNum(lng)) return;
   var c = gtPix(gtNum(lat), gtNum(lng));
@@ -3676,13 +3692,42 @@ function gtDot(ctx, lat, lng, color, label, above, side, radius) {
   if (!label) return;
   ctx.font = '700 13px -apple-system,system-ui,sans-serif';
   var tw = ctx.measureText(label).width;
-  var bx = (side === 'l') ? (c[0] - tw - 23) : (c[0] + 13);
-  var by = (above ? c[1] - 30 : c[1] + 8);
-  var maxX = (GT.w || 360) - tw - 18;
-  if (bx > maxX) bx = maxX;
-  if (bx < 6) bx = 6;
-  if (by < 4) by = 4;
-  if (by > (GT.h || 300) - 26) by = (GT.h || 300) - 26;
+  var bw = tw + 12, bh = 20;
+  /* ★ 2026-12-15（用户「文字标注要自适应位置不能挡住轨迹」）：
+     围绕点试 8 个方位，选第一个既不压轨迹、也不压别的标签的；
+     都没有就取压得最少（按命中段落数）那个。 */
+  var gap = 14;
+  var cands = [];
+  if (side === 'l') {
+    cands.push([c[0] - bw - gap, above ? c[1] - bh - 6 : c[1] + 6]);
+    cands.push([c[0] - bw - gap, above ? c[1] + 6 : c[1] - bh - 6]);
+    cands.push([c[0] + gap, above ? c[1] - bh - 6 : c[1] + 6]);
+    cands.push([c[0] + gap, above ? c[1] + 6 : c[1] - bh - 6]);
+  } else {
+    cands.push([c[0] + gap, above ? c[1] - bh - 6 : c[1] + 6]);
+    cands.push([c[0] + gap, above ? c[1] + 6 : c[1] - bh - 6]);
+    cands.push([c[0] - bw - gap, above ? c[1] - bh - 6 : c[1] + 6]);
+    cands.push([c[0] - bw - gap, above ? c[1] + 6 : c[1] - bh - 6]);
+  }
+  cands.push([c[0] - bw / 2, c[1] - bh - gap]);
+  cands.push([c[0] - bw / 2, c[1] + gap]);
+  cands.push([c[0] + gap, c[1] - bh / 2]);
+  cands.push([c[0] - bw - gap, c[1] - bh / 2]);
+  var maxX = (GT.w || 360) - bw - 6, maxY = (GT.h || 300) - bh - 4;
+  var bx = null, by = null, bestScore = 1e9;
+  for (var _k = 0; _k < cands.length; _k++) {
+    var _x = cands[_k][0], _y = cands[_k][1];
+    var _clamped = (_x < 6 || _x > maxX || _y < 4 || _y > maxY);
+    if (_x > maxX) _x = maxX;
+    if (_x < 6) _x = 6;
+    if (_y < 4) _y = 4;
+    if (_y > maxY) _y = maxY;
+    var _sc = gtLabelScore(_x, _y, bw, bh) + (_clamped ? 100 : 0) + _k * 0.01;
+    if (_sc < bestScore) { bestScore = _sc; bx = _x; by = _y; }
+    if (_sc < 0.5) break;
+  }
+  if (!GT.lblBoxes) GT.lblBoxes = [];
+  GT.lblBoxes.push([bx, by, bw, bh]);
   ctx.fillStyle = 'rgba(17,24,39,.82)';
   ctx.beginPath();
   var r = 5;
@@ -3734,7 +3779,7 @@ function gtRedraw() {
   /* 偏差/送达点（轨迹配色也要用，先算出来） */
   var e40 = null;
   (d.events || []).forEach(function (e) { if (e.state === '40') e40 = e; });
-  /* 轨迹线：白描边打底，再按「送达时刻」分段上色（送达前绿→蓝，送达后绿→黄） */
+  /* 轨迹线：白描边打底，再按「送达时刻」分段上色（送达前蓝 / ±60秒绿 / 送达后黄） */
   var tr = (d.track || []).filter(function (p) { return gtNum(p[1]) && gtNum(p[2]); });
   if (tr.length > 1) {
     ctx.lineJoin = 'round';
@@ -3752,6 +3797,7 @@ function gtRedraw() {
     var tFirst = Number(tr[0][0]) || 0;
     var tLast = Number(tr[tr.length - 1][0]) || 0;
     var px = tr.map(function (p) { return gtPix(gtNum(p[1]), gtNum(p[2])); });
+    GT.trpx = px;                       // 标签避让用（gtDot 里查是否压到轨迹）
     ctx.lineWidth = 3.5;
     for (var _i = 0; _i < px.length - 1; _i++) {
       var _tm = ((Number(tr[_i][0]) || 0) + (Number(tr[_i + 1][0]) || 0)) / 2;
@@ -3777,6 +3823,7 @@ function gtRedraw() {
   /* 事件点：接单/到店 灰；取餐 绿；送达 红 */
   /* ★ 顺序：收货地址先画、送达点后画 —— 12 米在屏幕上只差 1 像素，
      送达点必须压在最上面并且是红环，否则被紫点完全盖住看不出差别。 */
+  GT.lblBoxes = [];
   if (d.give) gtDot(ctx, gtNum(d.give.lat), gtNum(d.give.lng), '#7c3aed', '收货地址', false, 'r');
   (d.events || []).forEach(function (e) {
     if (e.state === '30') gtDot(ctx, e.lat, e.lng, '#22c55e', '取餐', true, 'r');
