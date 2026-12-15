@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>风神考核看板</title>
-<link rel="stylesheet" href="style.css?v=bcc4276fd2048ff5">
-<link rel="stylesheet" href="todo.css?v=bcc4276fd2048ff5">
+<link rel="stylesheet" href="style.css?v=02d6854b02436289">
+<link rel="stylesheet" href="todo.css?v=02d6854b02436289">
 <style>
 /* ★ 2026-12-10（用户「功能模块放运营」）：人力资源 / 财务 / 排班 三个入口
    只在运营页露出来 —— 首页是看板，不该出现「去哪操作」。 */
@@ -42,9 +42,21 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
 <div id="newDataChip" class="newdata" hidden>
   <span>有新数据</span><button id="newDataBtn">立即更新</button>
 </div>
-<header class="hero">
+<!-- ★★ 2026-12-15 改版（用户「前端好乱」）：
+     原来 5 行 hero 占掉首屏 1/4 高度，而且「占用/运单」在 hero 和
+     运营页「数据同步」里显示两遍。现在顶栏只留【一行】：
+     标题 + 状态胶囊（账号 · 时间），点胶囊才展开下面这块面板。
+     面板里所有 id 都原样保留，JS 写 heroSub/heroState/heroStore 不用改。 -->
+<header class="topbar">
+  <h1>风神考核看板</h1>
+  <button class="top-chip" id="chipBtn" onclick="toggleHeroSheet()">
+    <i class="dot" id="chipDot"></i><span id="chipTxt">加载中…</span>
+  </button>
+</header>
+
+<header class="hero hero-sheet" id="heroSheet" hidden>
   <div class="hero-top">
-    <h1>风神考核看板</h1>
+    <h1>账号与数据状态</h1>
     <div class="hero-btns">
       <button id="btnHr" class="ghost" title="骑手管理">👥</button>
       <button id="btnFin" class="ghost" title="财务（薪资账单）">💰</button>
@@ -76,12 +88,20 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
          首页 = 各模块摘要（质量/财务/人事/待办/同步）
          运营 = 原来的质量运营（明细/卡片/趋势/得分…）
        用 class 控制显隐，不重排 DOM，风险最低。 -->
-  <nav class="viewtabs" id="viewTabs">
-    <button data-view="home" class="on">首页</button>
-    <button data-view="ops">运营</button>
+  <!-- ★★ 2026-12-15：一级导航改为底部 3 tab（首页 / 运营 / 管理）。
+       原来是顶部的「首页 / 运营」两个按钮，功能入口（排班财务骑手…）
+       散在运营页底部，还重复了一套顶部 emoji 图标。 -->
+  <nav class="tabbar" id="viewTabs">
+    <button data-view="home" class="on">
+      <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>首页</button>
+    <button data-view="ops">
+      <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>运营</button>
+    <button data-view="mng">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 4.6 15H4.5a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 11 4.6V4.5a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.1a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.2.8z"/></svg>管理</button>
   </nav>
 
   <section id="homeView" class="home"></section>
+  <section id="mngView" class="mng" hidden></section>
 
   <div id="opsView" class="ops-only-host">
   <nav class="tabs" id="lvlTabs">
@@ -444,8 +464,8 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=bcc4276fd2048ff5"></script>
-<script src="export_img.js?v=bcc4276fd2048ff5"></script>
-<script src="app.js?v=bcc4276fd2048ff5"></script>
+<script src="html2canvas.min.js?v=02d6854b02436289"></script>
+<script src="export_img.js?v=02d6854b02436289"></script>
+<script src="app.js?v=02d6854b02436289"></script>
 </body>
 </html>

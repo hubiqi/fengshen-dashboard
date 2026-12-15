@@ -1540,3 +1540,89 @@ body.lock{overflow:hidden}
 
 /* 运单明细要能盖在 apModal 之上（从配送中/轨迹弹窗里点开） */
 #ordModal{z-index:10001}
+
+/* ══════════════════════════════════════════════════════════════════
+   ★★ 2026-12-15 改版 v2（用户「前端好乱」）
+   · 顶栏压成一行（.topbar + 状态胶囊），原 hero 收进 .hero-sheet
+   · 底部 3 tab（.tabbar）：首页 / 运营 / 管理
+   · 卡片统一：radius 16 / 1px 描边 / 无阴影 / 内边距 16
+   · 管理页 .mng 列表
+   ══════════════════════════════════════════════════════════════════ */
+:root{
+  --bg:#f2f4f7; --card:#fff; --line:#e9ecf0; --fg:#111827; --sub:#6b7280;
+  --mut:#9aa3af; --blue:#2563eb; --green:#16a34a; --red:#dc2626; --amber:#d97706;
+}
+body{background:var(--bg);padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+
+/* ── 顶栏：一行 ── */
+.topbar{position:sticky;top:0;z-index:25;display:flex;align-items:center;gap:10px;
+  padding:11px 16px;background:rgba(242,244,247,.94);
+  backdrop-filter:saturate(180%) blur(14px);-webkit-backdrop-filter:saturate(180%) blur(14px);
+  border-bottom:1px solid var(--line)}
+.topbar h1{font-size:16px;font-weight:700;letter-spacing:.2px;margin:0}
+.top-chip{margin-left:auto;display:flex;align-items:center;gap:6px;
+  background:#fff;border:1px solid var(--line);border-radius:999px;
+  padding:5px 11px;font:inherit;font-size:12px;color:var(--sub);cursor:pointer}
+.top-chip .dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:none}
+.top-chip .dot.warn{background:var(--amber)} .top-chip .dot.bad{background:var(--red)}
+.top-chip .dot.mut{background:var(--mut)}
+
+/* 原 hero 面板（折叠）：点胶囊展开 */
+.hero-sheet{border-radius:0 0 16px 16px;box-shadow:0 8px 24px rgba(16,24,40,.10)}
+.hero-sheet .hero-top h1{font-size:14px;font-weight:600;opacity:.92}
+
+/* ── 底部 tab ── */
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;
+  background:rgba(255,255,255,.95);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+.tabbar button{flex:1;border:0;background:none;padding:5px 0;font:inherit;font-size:11px;
+  color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
+.tabbar button svg{width:22px;height:22px;stroke:var(--mut);fill:none;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round}
+.tabbar button.on{color:var(--blue)} .tabbar button.on svg{stroke:var(--blue)}
+
+/* ── 视图切换（class 驱动，与原 .viewtabs 文案保持一致） ── */
+body.view-home #opsView, body.view-home #mngView{display:none}
+body.view-ops  #homeView, body.view-ops #mngView{display:none}
+body.view-mng  #homeView, body.view-mng #opsView{display:none}
+
+/* ── 卡片语言统一 ── */
+.hm-sec{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:16px;box-shadow:none}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:16px;box-shadow:none}
+.home{gap:12px;padding:12px 12px 4px}
+.hm-head{margin-bottom:12px;align-items:center}
+.hm-head h3{font-size:14.5px;font-weight:700}
+.hm-head .go{font-size:12.5px;color:var(--blue)}
+.hm-sec + .hm-sec, .dash-sub .hm-sec{margin-top:0}
+
+/* 今日运营状态：子段之间只是细分隔线，不再各自一张卡 */
+.dash-sub .hm-sec{background:none;border:0;border-top:1px solid var(--line);
+  border-radius:0;padding:12px 0 0;margin-top:12px}
+.dash-sub .hm-sec:first-child{border-top:0;padding-top:0;margin-top:0}
+.dash-merged .dash-sub:last-child .hm-sec{padding-bottom:0}
+
+/* 运营页：主视觉下面卡片间距 */
+.ops-only-host .panel, .ops-only-host .hm-sec{margin-bottom:12px}
+
+/* 首页达成卡：大数字 / 说明小字 */
+.dash-main .dash-num{font-size:36px;letter-spacing:-1px}
+.dash-main .dash-k{border-radius:12px}
+.dash-main .dash-k.on{background:#eff5ff;box-shadow:inset 0 0 0 1px #cfe1ff}
+
+/* ── 管理页 ── */
+.mng{padding:12px 12px 4px}
+.mng .mcard{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:2px 0;margin-bottom:12px;overflow:hidden}
+.mng .mrow{display:flex;align-items:center;gap:10px;padding:15px 16px;font-size:14px;
+  cursor:pointer;border-top:1px solid var(--line)}
+.mng .mrow:first-child{border-top:0}
+.mng .mrow:active{background:#f7f9fb}
+.mng .mrow .ic{width:22px;text-align:center;font-size:16px;line-height:1}
+.mng .mrow .arr{margin-left:auto;color:#c2c8d0;font-size:15px}
+.mng .mrow .sub{margin-left:8px;font-size:11.5px;color:var(--mut)}
+.mng .mtitle{font-size:12px;color:var(--mut);padding:4px 6px 8px}
+
+/* 「有新数据」提示条：浮在顶栏下面，不再占位/盖标题 */
+.newdata{position:fixed;top:60px;left:0;right:0;z-index:26;margin:0 auto}

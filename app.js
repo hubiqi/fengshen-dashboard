@@ -506,6 +506,8 @@ function cliaBoot() {
 function enterApp() {
   $('loginView').hidden = true;
   $('appView').hidden = false;
+  updateChip();
+  if (!window.__chipTimer) window.__chipTimer = setInterval(updateChip, 30000);
   var _w = document.getElementById('whoName');
   if (_w) _w.textContent = USER || '—';
   $('d1').value = today(); $('d2').value = today();
@@ -3056,16 +3058,72 @@ function alertsShowAll() {
   loadDeliver();
 }
 function setView(v) {
-  HOME.view = (v === 'ops') ? 'ops' : 'home';
+  // ★★ 2026-12-15 改版 v2：一级导航 = 底部 3 tab（首页 / 运营 / 管理）
+  HOME.view = (v === 'ops' || v === 'mng') ? v : 'home';
   document.body.classList.toggle('view-ops', HOME.view === 'ops');
   document.body.classList.toggle('view-home', HOME.view === 'home');
+  document.body.classList.toggle('view-mng', HOME.view === 'mng');
   var btns = document.querySelectorAll('#viewTabs button');
   for (var i = 0; i < btns.length; i++) {
     btns[i].classList.toggle('on', btns[i].getAttribute('data-view') === HOME.view);
   }
   try { localStorage.setItem('fs_view', HOME.view); } catch (e) {}
+  var hs = $('heroSheet'); if (hs) hs.hidden = true;
+  var mv = $('mngView'); if (mv) mv.hidden = (HOME.view !== 'mng');
   if (HOME.view === 'home') loadHome();
-  else if (!$('opsSummary') || !$('opsSummary').innerHTML) renderOpsSummary();
+  else if (HOME.view === 'ops') {
+    if (!$('opsSummary') || !$('opsSummary').innerHTML) renderOpsSummary();
+  } else renderMng();
+  updateChip();
+}
+
+/* ★★ 2026-12-15：顶栏状态胶囊（账号 · 时间）+ 点开原 hero 面板 */
+function updateChip() {
+  var t = $('chipTxt'), d = $('chipDot');
+  if (!t) return;
+  var act = null;
+  try {
+    act = (ACC.list || []).filter(function (a) { return a.id === ACC.active; })[0] || null;
+  } catch (e) {}
+  var nm = (act && (act.user || act.agencyName)) || '未配置账号';
+  var now = new Date();
+  t.textContent = nm + ' · ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+  if (d) {
+    d.className = 'dot' + (act ? (act.status === 'ok' ? '' : ' bad') : ' mut');
+  }
+}
+function toggleHeroSheet() {
+  var hs = $('heroSheet');
+  if (!hs) return;
+  hs.hidden = !hs.hidden;
+  if (!hs.hidden) updateChip();
+}
+
+/* ★★ 2026-12-15：管理页 —— 把原来散在运营页底部 / 顶部 emoji 图标的入口
+   全部收进一屏列表（每行 56px，点击直接调原来的功能函数，逻辑一点不改）。 */
+function renderMng() {
+  var box = $('mngView');
+  if (!box) return;
+  function row(ic, label, fn, sub) {
+    return '<div class="mrow" onclick="' + fn + '">' +
+      '<span class="ic">' + ic + '</span><span>' + label + '</span>' +
+      (sub ? '<span class="sub">' + sub + '</span>' : '') +
+      '<span class="arr">›</span></div>';
+  }
+  box.innerHTML =
+    '<div class="mcard">' +
+      row('📅', '排班', 'schedOpen()') +
+      row('💰', '财务账单', "bizGo('fin')") +
+      row('👥', '骑手 / 三方人资', "bizGo('hr')") +
+      row('⚠', '违规明细', 'openVio()') +
+      row('📍', '送达定位偏差', "openDeliver('')") +
+    '</div>' +
+    '<div class="mcard">' +
+      row('🩺', '模块体检', 'hmAll()') +
+      row('↻', '刷新今日数据', "document.getElementById('btnPull').click()") +
+      row('⚙', '账号与设置', "document.getElementById('btnCfg').click()") +
+    '</div>' +
+    '<div class="mtitle">数据同步 / 存储占用在「运营」页最下面；账号切换点右上角胶囊。</div>';
 }
 
 function loadHome(force) {
@@ -3202,16 +3260,9 @@ function renderOpsSummary(j) {
   j = j || HOME.data;
   if (!j) { box.innerHTML = ''; return; }
 
-  /* ① 功能入口：所有「要去操作」的东西都收在这里。
-     ★ 2026-12-10（用户「功能模块放运营」）：首页只读，操作全在运营页。 */
-  var h = '<div class="ops-tools">' +
-    '<button onclick="schedOpen()">📅 排班</button>' +
-    "<button onclick=\"bizGo('fin')\">💰 财务账单</button>" +
-    "<button onclick=\"bizGo('hr')\">👥 骑手 / 三方人资</button>" +
-    '<button onclick="openVio()">⚠ 违规明细</button>' +
-    '<button onclick="hmAll()">🩺 模块体检</button>' +
-    "<button onclick=\"document.getElementById('btnPull').click()\">↻ 刷新今日数据</button>" +
-    '</div>';
+  /* ★ 2026-12-15 改版 v2：功能入口全部搬到「管理」tab（renderMng），
+     运营页只留考核数据 + 数据同步。 */
+  var h = '';
 
   /* ② 数据同步 + 存储：运维视角，留在运营页 */
   if (j.sync) {
