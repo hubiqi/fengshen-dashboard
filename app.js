@@ -3651,7 +3651,8 @@ function gtTrackColor(t, tFirst, t40, tLast) {
     var a = (t40 - t) / Math.max(1, t40 - tFirst);
     return gtMix('#22c55e', '#2563eb', a);
   }
-  var b = (t - t40) / Math.max(1, tLast - t40);
+  /* 送达后 60 秒内走完 绿→黄，避免窗口很长时黄段几乎看不出来 */
+  var b = (t - t40) / Math.max(1, Math.min(tLast - t40, 60000));
   return gtMix('#22c55e', '#f59e0b', b);
 }
 
