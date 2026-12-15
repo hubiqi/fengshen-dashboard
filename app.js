@@ -3607,7 +3607,9 @@ function gapTraceHtml(j) {
         '<i class="gt-dot" style="background:#22c55e"></i>取餐点' +
         '<i class="gt-dot" style="background:#ef4444"></i>送达时定位' +
         '<i class="gt-dot" style="background:#7c3aed"></i>收货地址' +
-        '<i class="gt-line"></i>骑行轨迹' +
+        '<i class="gt-line" style="background:#2563eb"></i>送达前' +
+        '<i class="gt-line" style="background:#22c55e"></i>送达时' +
+        '<i class="gt-line" style="background:#f59e0b"></i>送达后' +
         '<i class="gt-dash"></i>偏差 ' + gapM(o.gapM) +
       '</div>'
     : '<div class="am-empty">平台没有返回轨迹点（可能超出历史保留期）</div>';
@@ -3629,6 +3631,28 @@ function gapTraceList(j) {
       (extra ? '<em>' + extra + '</em>' : '') + '</span><b>' + gapTs(e.t) + '</b></div>';
   });
   return '<div class="gt-tl">' + rows.join('') + '</div>';
+}
+
+/* hex → [r,g,b]；两色线性插值，r∈[0,1] */
+function gtHex(c) {
+  return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+}
+function gtMix(a, b, r) {
+  var A = gtHex(a), B = gtHex(b);
+  r = r < 0 ? 0 : (r > 1 ? 1 : r);
+  return 'rgb(' + Math.round(A[0] + (B[0] - A[0]) * r) + ',' +
+    Math.round(A[1] + (B[1] - A[1]) * r) + ',' +
+    Math.round(A[2] + (B[2] - A[2]) * r) + ')';
+}
+/* 轨迹配色：以「点送达」时刻为分水岭 —— 送达瞬间=绿，往前越早越蓝，往后越晚越黄 */
+function gtTrackColor(t, tFirst, t40, tLast) {
+  if (!t40) return '#2563eb';
+  if (t <= t40) {
+    var a = (t40 - t) / Math.max(1, t40 - tFirst);
+    return gtMix('#22c55e', '#2563eb', a);
+  }
+  var b = (t - t40) / Math.max(1, tLast - t40);
+  return gtMix('#22c55e', '#f59e0b', b);
 }
 
 /* 经纬度 → 画布坐标（用 gtRedraw 设好的中心/缩放） */
@@ -3706,25 +3730,37 @@ function gtRedraw() {
   }
   /* 经纬度 → 画布坐标（GT.left/GT.top 在 gtRedraw 开头设好） */
   GT.left = left; GT.top = top;
-  /* 轨迹线：先白描边再蓝线，小路也看得清 */
+  /* 偏差/送达点（轨迹配色也要用，先算出来） */
+  var e40 = null;
+  (d.events || []).forEach(function (e) { if (e.state === '40') e40 = e; });
+  /* 轨迹线：白描边打底，再按「送达时刻」分段上色（送达前绿→蓝，送达后绿→黄） */
   var tr = (d.track || []).filter(function (p) { return gtNum(p[1]) && gtNum(p[2]); });
   if (tr.length > 1) {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    [['#ffffff', 7], ['#2563eb', 3.5]].forEach(function (st) {
-      ctx.beginPath();
-      tr.forEach(function (p, i) {
-        var c = gtPix(gtNum(p[1]), gtNum(p[2]));
-        if (i === 0) ctx.moveTo(c[0], c[1]); else ctx.lineTo(c[0], c[1]);
-      });
-      ctx.strokeStyle = st[0];
-      ctx.lineWidth = st[1];
-      ctx.stroke();
+    ctx.beginPath();
+    tr.forEach(function (p, i) {
+      var c = gtPix(gtNum(p[1]), gtNum(p[2]));
+      if (i === 0) ctx.moveTo(c[0], c[1]); else ctx.lineTo(c[0], c[1]);
     });
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+
+    var t40 = (e40 && e40.t) ? Number(e40.t) : 0;
+    var tFirst = Number(tr[0][0]) || 0;
+    var tLast = Number(tr[tr.length - 1][0]) || 0;
+    var px = tr.map(function (p) { return gtPix(gtNum(p[1]), gtNum(p[2])); });
+    ctx.lineWidth = 3.5;
+    for (var _i = 0; _i < px.length - 1; _i++) {
+      var _tm = ((Number(tr[_i][0]) || 0) + (Number(tr[_i + 1][0]) || 0)) / 2;
+      ctx.beginPath();
+      ctx.moveTo(px[_i][0], px[_i][1]);
+      ctx.lineTo(px[_i + 1][0], px[_i + 1][1]);
+      ctx.strokeStyle = gtTrackColor(_tm, tFirst, t40, tLast);
+      ctx.stroke();
+    }
   }
-  /* 偏差虚线：送达时定位 → 收货地址 */
-  var e40 = null;
-  (d.events || []).forEach(function (e) { if (e.state === '40') e40 = e; });
   if (e40 && e40.lat && d.give) {
     var a = gtPix(e40.lat, e40.lng), b = gtPix(gtNum(d.give.lat), gtNum(d.give.lng));
     ctx.save();
