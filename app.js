@@ -4236,6 +4236,18 @@ function alertsForce() {
 }
 
 /* ★ 2026-12-06：运单详情弹窗 —— 照调度台详情页的分区结构 */
+/* 超时文案：优先用平台给的超时秒数（正=超时 / 负=提前），否则用分钟数 */
+function ordOvertxt(overSec, remainSec, label) {
+  if (overSec != null) {
+    var m = Math.round(Math.abs(overSec) / 60);
+    if (overSec > 0) return label + ' 已超 <b class="down">' + m + ' 分钟</b>';
+    return label + ' <b>' + (m > 0 ? '提前 ' + m + ' 分钟' : '准时') + '</b>';
+  }
+  if (remainSec == null) return '';
+  if (remainSec >= 0) return label + ' <b>' + remainSec + ' 分钟</b>';
+  return label + ' 已超 <b class="down">' + (-remainSec) + ' 分钟</b>';
+}
+
 function openOrder(tid) {
   var m = $('ordModal');
   if (!m || !tid) return;
@@ -4270,15 +4282,33 @@ function openOrder(tid) {
       }
       var h = '';
       var now = Math.floor(Date.now() / 1000);
-      var left = j.expectAt ? Math.round((j.expectAt - now) / 60) : null;
-
-      // ① 头部：当前状态 + 三个关键距离（照调度台详情页顶栏）
+      /* ★ 2026-12-15（用户「超平台时间、超骑手时间都错得离谱」）：
+         已完成单不能拿「现在」去减期望时间 —— 那样每过一分钟就多超一分钟
+         （截图里显示"已超 537 分钟"，实际只超了 5 分钟）。
+         平台在详情里直接给了两个超时毫秒字段，优先用；
+         没有就用「实际送达时刻」当基准；只有还没送达的单才用 now。 */
       var ST = {10:'待分配',20:'待到店',80:'待取货',30:'配送中',40:'已送达',90:'配送失败'};
-      var dleft = j.driverAt ? Math.round((j.driverAt - now) / 60) : null;
+      var finished = (j.state === 40 || j.state === 90);
+      var doneTs = j.deliverAt || 0;
+      if (!doneTs && finished) {
+        var evs0 = j.events || [];
+        for (var _i0 = evs0.length - 1; _i0 >= 0; _i0--) {
+          var _n0 = evs0[_i0].name || '';
+          if (_n0.indexOf('送达') >= 0 || _n0.indexOf('完成') >= 0) {
+            doneTs = evs0[_i0].ts; break;
+          }
+        }
+      }
+      var refTs = (finished && doneTs) ? doneTs : now;
+      var _oE = finished ? j.overExpectSec : null;
+      var _oD = finished ? j.overDriverSec : null;
+      var left = j.expectAt ? Math.round((j.expectAt - refTs) / 60) : null;
+      var dleft = j.driverAt ? Math.round((j.driverAt - refTs) / 60) : null;
       var meta = [];
-      if (left !== null) meta.push('距平台期望 <b class="' + (left < 0 ? 'down' : '') + '">' +
-        (left >= 0 ? left + ' 分钟' : '已超 ' + (-left) + ' 分钟') + '</b>');
-      if (dleft !== null) meta.push('距骑手时间 <b>' + (dleft >= 0 ? dleft + ' 分钟' : '已超 ' + (-dleft) + ' 分钟') + '</b>');
+      var _t1 = ordOvertxt(_oE, left, '距平台期望');
+      var _t2 = ordOvertxt(_oD, dleft, '距骑手时间');
+      if (_t1) meta.push(_t1);
+      if (_t2) meta.push(_t2);
       meta.push('配送骑手：' + esc(j.knight || '—') + (j.knightPhone ? ' ' + esc(j.knightPhone) : ''));
       h += '<div class="ord-head2">' +
         '<div class="oh-st">' + esc(ST[j.state] || ('状态' + (j.state || ''))) + '</div>' +
