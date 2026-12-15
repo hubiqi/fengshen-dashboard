@@ -864,12 +864,15 @@ function renderCards(t) {
       var good = diff >= 0 ? upIsGood : !upIsGood;
       d = '<span class="dl ' + (good ? 'good' : 'bad') + '">' + txt + '</span>';
     }
+    /* ★★ 2026-12-15 改版 v2：口径/诊断说明（「考核口径 · 卡餐超时 43/368单…」）
+       不再铺在卡片正文里 —— 手机上又小又灰还占两三行。
+       收进标题旁的 ⓘ，点一下才弹出来。 */
     return '<div class="tcard' + (label.indexOf('大网质量得分') === 0 ? ' hi' : '') +
       '" data-trend="' + esc(label) + '" title="点击查看整月趋势">' +
-      '<div class="k">' + esc(label) + '</div>' +
+      '<div class="k">' + esc(label) +
+      (hint ? '<i class="ci" data-hint="' + esc(hint) + '">i</i>' : '') + '</div>' +
       '<div class="v">' + f(cur) + '</div>' +
       '<div class="cmp"><span>' + (monthLabel || '全月') + ' ' + f(month) + '</span>' + d + '</div>' +
-      (hint ? '<div class="d">' + hint + '</div>' : '') +
     '</div>';
   }
 
@@ -965,6 +968,12 @@ function renderCards(t) {
   // ★ 点任一卡片 → 展开该指标的整月趋势（四层级通用）
   Array.prototype.forEach.call($('cards').querySelectorAll('[data-trend]'), function (el) {
     el.onclick = function () { openTrend(el.getAttribute('data-trend')); };
+  });
+  Array.prototype.forEach.call($('cards').querySelectorAll('.ci'), function (el) {
+    el.onclick = function (ev) {
+      ev.stopPropagation();                       // 别把点击冒泡成「打开趋势」
+      toast(el.getAttribute('data-hint') || '', 3600);
+    };
   });
 }
 
@@ -2227,6 +2236,27 @@ function dimFmt(v, fmt) {
   return String(v);
 }
 
+/* ★★ 2026-12-15：运营页筛选折叠 —— 展开/收起，并把当前选择写在两个下拉上 */
+function updateFiltTxt() {
+  var a = $('fDateTxt'), b = $('fDimTxt');
+  if (a) {
+    var m = { today: '今天', yesterday: '昨天', before: '前天' };
+    if (m[S.quick]) a.textContent = m[S.quick];
+    else if (S.from && S.to && S.from !== S.to) a.textContent = S.from.slice(5) + ' ~ ' + S.to.slice(5);
+    else if (S.from) a.textContent = S.from.slice(5);
+    else a.textContent = '选日期';
+  }
+  if (b) {
+    try { b.textContent = dimOf(DIM.key).n; } catch (e) { b.textContent = '单量'; }
+  }
+}
+function toggleOpsFilt() {
+  var v = $('opsView');
+  if (!v) return;
+  v.classList.toggle('f-open');
+  updateFiltTxt();
+}
+
 function renderDimBar() {
   var bar = $('dimBar');
   if (!bar) return;
@@ -2255,6 +2285,8 @@ function renderDimBar() {
       DIM.series = {};
       DIM.sig = '';
       renderDimBar();
+      var _ov3 = $('opsView'); if (_ov3) _ov3.classList.remove('f-open');
+      updateFiltTxt();
       // 只重绘列表行（不重新请求 /api/metrics）
       if (LAST_ROWS && LAST_ROWS.length) renderList(LAST_ROWS, false);
     };
@@ -3075,6 +3107,7 @@ function setView(v) {
     if (!$('opsSummary') || !$('opsSummary').innerHTML) renderOpsSummary();
   } else renderMng();
   updateChip();
+  if (HOME.view === 'ops') updateFiltTxt();
 }
 
 /* ★★ 2026-12-15：顶栏状态胶囊（账号 · 时间）+ 点开原 hero 面板 */
@@ -3083,9 +3116,17 @@ function updateChip() {
   if (!t) return;
   var act = null;
   try {
-    act = (ACC.list || []).filter(function (a) { return a.id === ACC.active; })[0] || null;
+    var L = ACC.list || [];
+    // ★ 2026-12-15：原来只按 ACC.active 找，账号列表还没回来 / active 对不上就会
+    //   显示「未配置账号」。改成：active → ACCT → 第一个 → 才判空。
+    act = L.filter(function (a) { return a.id === (ACC.active || ACCT); })[0] ||
+          L.filter(function (a) { return a.id === ACCT; })[0] || L[0] || null;
   } catch (e) {}
-  var nm = (act && (act.user || act.agencyName)) || '未配置账号';
+  var nm = (act && (act.user || act.agencyName || act.accountMask));
+  if (!nm) {
+    try { nm = localStorage.getItem('fs_acct_name') || ''; } catch (e) {}
+  }
+  if (!nm) nm = (ACC.list && ACC.list.length) ? '未配置账号' : (ACCT ? '已登录' : '加载中…');
   var now = new Date();
   t.textContent = nm + ' · ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
   if (d) {
@@ -7370,6 +7411,8 @@ $('quick').onclick = function (e) {
   var b = e.target.closest('button'); if (!b) return;  Array.prototype.forEach.call(this.querySelectorAll('button'), function (x) { x.classList.remove('on'); });
   b.classList.add('on');
   S.quick = b.getAttribute('data-q');
+  var _ov = $('opsView'); if (_ov) _ov.classList.remove('f-open');
+  updateFiltTxt();
   $('dates').hidden = (S.quick !== 'custom' && S.quick !== 'range');
   if (S.quick === 'custom') { $('d1').value = $('d1').value || today(); $('d2').hidden = true; }
   else if (S.quick === 'range') { $('d2').hidden = false; }
@@ -7382,6 +7425,8 @@ $('quick').onclick = function (e) {
 $('btnApply').onclick = function () {
   S.from = $('d1').value; S.to = (S.quick === 'custom') ? $('d1').value : $('d2').value;
   if (S.from > S.to) { var t = S.from; S.from = S.to; S.to = t; }
+  var _ov2 = $('opsView'); if (_ov2) _ov2.classList.remove('f-open');
+  updateFiltTxt();
   S.key = ''; loadAll();
 };
 $('acctSel').onchange = function () {
@@ -7701,9 +7746,15 @@ function loadAccounts() {
       }).join('');
       var act = j.list.filter(function (a) { return a.id === j.active; })[0];
       $('acctState').textContent = act ? (act.status === 'ok' ? '登录态 ✓' : '登录态 ✗') : '';
+      // ★ 2026-12-15：把账号名记下来 —— 下次网络慢、账号列表还没回来时，
+      //   顶栏胶囊不会先显示成「未配置账号」。
+      try {
+        if (act) localStorage.setItem('fs_acct_name', act.user || act.agencyName || act.accountMask || '');
+      } catch (e) {}
     }
     if (j.active && ACCT !== j.active) { ACCT = j.active; localStorage.setItem(LS_ACCT, ACCT); }
     renderAcctList();
+    updateChip();
     // ★ 2026-10-18：自动重登撞到验证码时，后端把图和 sid 存在账号记录里。
     //   这里发现 need_captcha 就自动弹窗 —— 不弹的话用户只知道「自动重登失败」，
     //   却没有任何地方能输验证码。

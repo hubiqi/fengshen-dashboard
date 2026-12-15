@@ -1626,3 +1626,18 @@ body.view-mng  #homeView, body.view-mng #opsView{display:none}
 
 /* 「有新数据」提示条：浮在顶栏下面，不再占位/盖标题 */
 .newdata{position:fixed;top:60px;left:0;right:0;z-index:26;margin:0 auto}
+
+/* ★★ 2026-12-15：运营页筛选条折叠（默认只露 层级 seg + 日期▾ + 维度▾） */
+.filtbar{display:flex;gap:8px;margin:0 0 10px;padding:0 12px}
+#opsView:not(.f-open) .rangebar{display:none}
+#opsView:not(.f-open) .dimbar{display:none}
+.fbtn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);
+  background:#fff;border-radius:11px;padding:8px 13px;font:inherit;font-size:12.5px;
+  color:#111827;cursor:pointer}
+.fbtn svg{width:12px;height:12px;stroke:#6b7280;fill:none;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round}
+#opsView.f-open .fbtn{background:#eff5ff;border-color:#cfe1ff;color:#1d4ed8}
+#opsView.f-open .fbtn svg{stroke:#1d4ed8;transform:rotate(180deg)}
+/* 展开后把原来的日期条/维度条收一收间距 */
+#opsView.f-open .rangebar{margin:0 0 10px;padding:0 12px}
+#opsView.f-open .dimbar{margin:0 0 10px}

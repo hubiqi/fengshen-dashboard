@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>风神考核看板</title>
-<link rel="stylesheet" href="style.css?v=02d6854b02436289">
-<link rel="stylesheet" href="todo.css?v=02d6854b02436289">
+<link rel="stylesheet" href="style.css?v=ba96d58426a781ba">
+<link rel="stylesheet" href="todo.css?v=ba96d58426a781ba">
 <style>
 /* ★ 2026-12-10（用户「功能模块放运营」）：人力资源 / 财务 / 排班 三个入口
    只在运营页露出来 —— 首页是看板，不该出现「去哪操作」。 */
@@ -110,6 +110,17 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
     <button data-lvl="site">站点</button>
     <button data-lvl="rider">骑手</button>
   </nav>
+<!-- ★★ 2026-12-15 改版 v2：原来层级(4) + 日期(5) + 趋势(3) + 维度(8) 四行控件叠成一堆。
+     现在默认只露这一行：层级 seg + 日期下拉 + 维度下拉；点下拉才展开原控件。
+     「整商|商圈片|站点|骑手」保持常显（最高频）。 -->
+<div class="filtbar">
+  <button class="fbtn" onclick="toggleOpsFilt()">
+    <span id="fDateTxt">今天</span>
+    <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button class="fbtn" onclick="toggleOpsFilt()">
+    <span id="fDimTxt">单量</span>
+    <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+</div>
 <section class="rangebar">
   <div class="quick" id="quick">
     <button data-q="today" class="on">今天</button>
@@ -464,8 +475,8 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=02d6854b02436289"></script>
-<script src="export_img.js?v=02d6854b02436289"></script>
-<script src="app.js?v=02d6854b02436289"></script>
+<script src="html2canvas.min.js?v=ba96d58426a781ba"></script>
+<script src="export_img.js?v=ba96d58426a781ba"></script>
+<script src="app.js?v=ba96d58426a781ba"></script>
 </body>
 </html>
