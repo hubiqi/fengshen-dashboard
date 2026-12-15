@@ -4007,6 +4007,10 @@ function openDeliver(tab) {
       empty = '今天还没记录到偏差（送达单会在这里出现）';
     }
     host.innerHTML = tabs +
+      '<div class="dvr-search">' +
+        '<input id="dvrTid" inputmode="numeric" placeholder="输入运单号查轨迹"' +
+        ' onkeydown="if(event.key===\'Enter\')dvrSearch()">' +
+        '<button class="ap-btn" onclick="dvrSearch()">查轨迹</button></div>' +
       '<div class="dvr-cfg">配送中 = 平台「已取货、正在送」的单（state 30）。' +
         '在途共 <b>' + (tr.total || 0) + '</b> 单：待分配 ' + (tr['10'] || 0) +
         ' · 待到店 ' + (tr['20'] || 0) + ' · 待取货 ' + (tr['80'] || 0) +
@@ -4028,6 +4032,18 @@ function openDeliver(tab) {
 function dvrTab(t) {
   GAP.tab = t;
   openDeliver(t);
+}
+
+/* ★ 2026-12-15（用户「这里添加一个运单查询，输入运单可以查询轨迹」）：
+   任意运单号（不限今天、不限是否记过偏差）直接打开轨迹弹窗；
+   站点由后端自动解析（本地记录 → 运单库 → 逐站探测）。 */
+function dvrSearch() {
+  var el = document.getElementById('dvrTid');
+  var tid = (el && el.value || '').replace(/\s+/g, '');
+  if (!tid) { toast('请先输入运单号'); return; }
+  if (!/^\d{8,}$/.test(tid)) { toast('运单号应为 8 位以上数字'); return; }
+  if (el) el.blur();
+  openGapTrace(tid, '');
 }
 
 function openGapCfg() {

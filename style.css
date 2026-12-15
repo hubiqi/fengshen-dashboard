@@ -1472,6 +1472,11 @@ body.lock{overflow:hidden}
 .dvr-line .val{color:#2563eb;font-weight:700}
 .dvr-line b{color:#111827;font-size:14px}
 .dvr-warn{font-style:normal;margin-left:6px;color:#c2410c;font-weight:600}
+.dvr-search{display:flex;gap:7px;margin:0 0 10px}
+.dvr-search input{flex:1;min-width:0;padding:9px 11px;font-size:13px;border:1px solid var(--line);
+ border-radius:10px;background:#fff;color:var(--txt);outline:none}
+.dvr-search input:focus{border-color:#2563eb}
+.dvr-search .ap-btn{padding:9px 13px;font-size:12.5px;white-space:nowrap}
 .dvr-cfg{font-size:11px;color:var(--sub);line-height:1.6;padding:6px 2px 8px;
   border-bottom:1px solid var(--line);margin-bottom:6px}
 .dvr-item{padding:8px 2px;border-bottom:1px solid #f1f4f8}
