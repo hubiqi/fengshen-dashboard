@@ -3795,8 +3795,25 @@ function gtApplyView() {
     if (pts.length) {
       var la = pts.reduce(function (a, p) { return a + p[0]; }, 0) / pts.length;
       var lo = pts.reduce(function (a, p) { return a + p[1]; }, 0) / pts.length;
-      GT.z = 17;                     // 2026-12-15 用户「特写小一档」：18 → 17
-      var m = gtWorld(la, lo, 17);
+      /* ★ 2026-12-15（用户「特写要根据偏差距离来决定多大，保证能显示收货地址与
+         送达时定位」）：按两点实际跨度选层级 —— 从最细 18 级往下试，直到两个点
+         连同标签都落在画布 62% 以内；两点很近时停在 18，偏差几百米时自动缩小。 */
+      var wz = 18;
+      if (pts.length > 1) {
+        var _la = pts.map(function (p) { return p[0]; });
+        var _lo = pts.map(function (p) { return p[1]; });
+        var _laMx = Math.max.apply(null, _la), _laMn = Math.min.apply(null, _la);
+        var _loMx = Math.max.apply(null, _lo), _loMn = Math.min.apply(null, _lo);
+        var _cw = GT.w || 360, _ch = GT.h || 300;
+        for (wz = 18; wz > 12; wz--) {
+          var _a = gtWorld(_laMn, _loMn, wz), _b = gtWorld(_laMx, _loMx, wz);
+          if (Math.abs(_b[0] - _a[0]) <= _cw * 0.62 &&
+              Math.abs(_b[1] - _a[1]) <= _ch * 0.62) break;
+        }
+        if (wz < 13) wz = 13;
+      }
+      GT.z = wz;
+      var m = gtWorld(la, lo, wz);
       GT.cx = m[0]; GT.cy = m[1];
     } else {
       GT.z = GT.fitZ; GT.cx = GT.fitCx; GT.cy = GT.fitCy;
