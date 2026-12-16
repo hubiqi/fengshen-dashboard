@@ -32,6 +32,19 @@ function defaultApi() {
 }
 var API = localStorage.getItem(LS_API);
 if (API === null) API = defaultApi();
+// ★ 2026-12-16 22:15：如果当前落在备用线路上且已经超过 20 分钟 → 试一次回主线路
+//   （不然一次抖动就永远停在备用线上，主线路修好了也用不上）。
+try {
+  var _altAt = Number(localStorage.getItem('fs_api_alt_at') || 0);
+  if (_altAt && Date.now() - _altAt > 20 * 60 * 1000) {
+    var _prime = defaultApi();
+    if (_prime !== API) {
+      API = _prime;
+      localStorage.setItem(LS_API, API);
+      localStorage.removeItem('fs_api_alt_at');
+    }
+  }
+} catch (e) {}
 // ★ 2026-12-05：GH 页面统一锁直连。老用户存过 CF 地址（或空）的一并迁过来，
 //   CF 的 token 在直连上无效，清掉让用户重登一次。
 if (/github\.io$/i.test(location.hostname)) {
@@ -164,7 +177,10 @@ function api(path, opt) {
       if (opt.__base !== undefined && r.ok) {
         // 备用线路成功 → 直接记住并长期使用（直到它也不行）
         API = opt.__base;
-        try { localStorage.setItem(LS_API, API); } catch (e) {}
+        try {
+          localStorage.setItem(LS_API, API);
+          localStorage.setItem('fs_api_alt_at', String(Date.now()));
+        } catch (e) {}
         try { toast('主线路不通，已自动切到备用线路', 3000); } catch (e) {}
       }
       if (r.status === 401) {
