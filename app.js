@@ -3179,7 +3179,9 @@ function loadHome(force) {
   var box = $('homeView');
   if (!box) return;
   if (!HOME.data) box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>正在汇总…</h3></div></div>';
-  api('/api/home' + (ACCT ? '?acct=' + q(ACCT) : ''))
+  // ★ 2026-12-16：CF 网关偶发 10~20 秒才回（实测 4 次里 1 次 20s 超时）；
+  //   默认 15 秒超时会让首页直接「汇总失败 AbortError」。首页这条放宽到 25 秒。
+  api('/api/home' + (ACCT ? '?acct=' + q(ACCT) : ''), { timeout: 25000 })
     .then(function (j) {
       HOME.loading = false;
       if (!j || j.ok === false) {
@@ -3197,8 +3199,15 @@ function loadHome(force) {
     })
     .catch(function (e) {
       HOME.loading = false;
-      box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>汇总失败</h3></div>' +
-        '<div class="hm-row"><span class="lbl">' + esc(String(e).slice(0, 80)) + '</span></div></div>';
+      var msg = String(e && e.message || e);
+      var isTo = /abort|timeout/i.test(msg);
+      box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>' +
+        (isTo ? '接口超时（25 秒没响应）' : '汇总失败') + '</h3></div>' +
+        '<div class="hm-row"><span class="lbl">' +
+        (isTo ? '服务器线路抖动或接口繁忙 —— 稍等一下点下面重试'
+              : esc(msg.slice(0, 80))) + '</span></div>' +
+        '<div class="hm-row"><span class="lbl">接口：' + esc((API || location.origin).replace(/^https?:\/\//, '')) +
+        '</span><span class="go" onclick="loadHome(true)">重试</span></div></div>';
     });
 }
 
