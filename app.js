@@ -24,7 +24,10 @@ function defaultApi() {
   //   GH 版之前锁直连 8081（158.178.244.142），那台是境外单点，运营商线路一抖就
   //   整站超时（AbortError）；CF 版走 pages.dev 边缘（国内可用的 CDN 节点）一直好。
   //   改回：GH 版也走 CF 网关（CORS 已放行 *，会话同一套），直连只当备用。
-  if (/github\.io$/i.test(location.hostname)) return CF_ORIGIN;
+  // ★★ 2026-12-16 22:10（用户「还是修复下直链，让 gh 版走直链，cf 后台作为备用切换」）：
+  //   GH 版回到【直连 8081 优先】；CF 网关当备用 —— api() 里主线路超时/网络失败
+  //   会自动换另一条线重试一次并记住（见 api 的 fallback）。
+  if (/github\.io$/i.test(location.hostname)) return DIRECT_HTTPS;
   return '';
 }
 var API = localStorage.getItem(LS_API);
@@ -32,13 +35,17 @@ if (API === null) API = defaultApi();
 // ★ 2026-12-05：GH 页面统一锁直连。老用户存过 CF 地址（或空）的一并迁过来，
 //   CF 的 token 在直连上无效，清掉让用户重登一次。
 if (/github\.io$/i.test(location.hostname)) {
-  // ★ 2026-12-16：GH 版统一走 CF 网关；旧用户存的直连地址 → 迁回 CF（token 保留试一次，
-  //   无效会自动回登录页）。
-  var _needMig = !API || API === DIRECT_HTTPS;
-  if (_needMig && API !== CF_ORIGIN) {
+  // ★ 2026-12-16 22:10：GH 版默认直连；之前迁到 CF 的（或空的）自动迁回直连。
+  //   不删 token —— 两条线代理到同一后端，会话通用。
+  //   ★ 只迁一次（fs_api_gen 标记）：否则自动切到备用线路(CF)后一刷新又被拉回直连。
+  var _migOnce = false;
+  try {
+    if (!localStorage.getItem('fs_api_gen')) { _migOnce = true; localStorage.setItem('fs_api_gen', '2'); }
+  } catch (e) {}
+  var _needMig = _migOnce && (!API || /pages\.dev/i.test(API));
+  if (_needMig && API !== DIRECT_HTTPS) {
     try {
-      localStorage.setItem(LS_API, CF_ORIGIN);
-      if (API === DIRECT_HTTPS) localStorage.removeItem(LS_TOKEN);
+      localStorage.setItem(LS_API, DIRECT_HTTPS);
       /* ★★ 2026-12-11 事故：这里原来还有 removeItem(LS_KEY)，是错的。
          LS_KEY 是【后端访问密钥】（CF KV 的 cfg:backend_key 与源站
          backend/api_key.txt 是同一把），CF 版和直连版通用。
@@ -47,7 +54,7 @@ if (/github\.io$/i.test(location.hostname)) {
          用户看到的就是「数字全空 / 数据刷不出来」。
          只清会话 token（CF 的会话直连不认），密钥留着。 */
     } catch (e) {}
-    API = CF_ORIGIN;
+    API = DIRECT_HTTPS;
   }
 }
 // 老版本在 CF 页面上存了绝对地址（含 pages.dev）→ 回到同源相对路径
@@ -100,10 +107,20 @@ function resetBodyLock() {
   document.body.style.top = '';
 }
 
+/* ★★ 2026-12-16 22:10：备用线路自动切换。
+   主线路（GH=直连 8081 / CF 版=同源 CF 网关）超时或网络不通时，
+   同一个请求自动拿另一条线再试一次；成功就把它记成新的 API 并提示一句。
+   401/403 不触发切换（那是会话/密钥问题，换线也一样）。 */
+function _altBase(b) {
+  var isDirect = String(b || '').indexOf('158.178.244.142') >= 0;
+  return isDirect ? CF_ORIGIN : DIRECT_HTTPS;
+}
+
 function api(path, opt) {
   opt = opt || {};
   var sep = path.indexOf('?') >= 0 ? '&' : '?';
-  var url = (API || '').replace(/\/$/, '') + path;
+  var _base = (opt.__base !== undefined) ? opt.__base : API;
+  var url = (_base || '').replace(/\/$/, '') + path;
   var h = Object.assign({}, opt.headers || {});
   if (TOKEN) h['Authorization'] = 'Bearer ' + TOKEN;
   if (APIKEY) h['X-Api-Key'] = APIKEY;
@@ -144,11 +161,20 @@ function api(path, opt) {
   }
   return _go(_tries).then(function (r) {
     return r.json().catch(function () { return {}; }).then(function (j) {
+      if (opt.__base !== undefined && r.ok) {
+        // 备用线路成功 → 直接记住并长期使用（直到它也不行）
+        API = opt.__base;
+        try { localStorage.setItem(LS_API, API); } catch (e) {}
+        try { toast('主线路不通，已自动切到备用线路', 3000); } catch (e) {}
+      }
       if (r.status === 401) {
         // ★ 区分两种 401：
         //   · 看板自己的会话过期（NO_SESSION / BAD_KEY）→ 必须清本地登录态
         //   · 后端探测到【风神账号】登录态失效（needRelogin，如「账户下线」）
         //     → 那是风神那边的问题，跟看板账号无关，登出会把用户白踢出看板。
+        if (opt.__base !== undefined) {           // 备用线路回来 401：不慌着登出
+          throw new Error((j && j.error) || '备用线路未登录');
+        }
         if (!j || !j.needRelogin) {
           logoutLocal();
           // ★ 2026-10-18：原来只清 token、不跳转 —— 页面停在看板上，
@@ -164,6 +190,7 @@ function api(path, opt) {
            用户完全看不出发生了什么（本次事故就是这个）。 */
         /* 密钥丢了（比如 GH 版迁移误删）时无法自愈 —— 登录接口才会下发
            apiKey，所以直接清本地态回登录页，别让用户对着空白猜。 */
+        if (opt.__base !== undefined) throw new Error((j && j.error) || 'forbidden');
         toast('接口密钥失效，请重新登录', 4200);
         logoutLocal();
         forceLogin();
@@ -172,6 +199,16 @@ function api(path, opt) {
       if (!r.ok) throw new Error(j.error || j.detail || ('HTTP ' + r.status));
       return j;
     });
+  }).catch(function (e) {
+    // ★ 主线路 超时/断网 → 备用线路重试一次（401/403/业务错误不切，照常抛）
+    if (opt.__base !== undefined) throw e;
+    var msg = String((e && e.message) || e);
+    if (!/abort|timeout|timed out|fetch|network|load failed/i.test(msg)) throw e;
+    var alt = _altBase(_base);
+    if ((alt || '') === (_base || '')) throw e;
+    var o2 = Object.assign({}, opt);
+    o2.__base = alt;
+    return api(path, o2);
   });
 }
 
