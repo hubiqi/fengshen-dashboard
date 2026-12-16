@@ -5805,6 +5805,7 @@ function applyPlanHtml(j) {
     }
     var facts = ['背单 ' + (x.bo == null ? '—' : x.bo),
                  '排班' + (x.hasShift === true ? '有' : (x.hasShift === false ? '无' : '未知')),
+                 x.etaLast ? ('末单 ' + x.etaLast + (x.etaN > 1 ? '（' + x.etaN + '单）' : '')) : '',
                  x.applyTime ? x.applyTime.slice(11, 19) : ''].filter(Boolean);
     var dl = 0;
     if (x.applyTime) {
