@@ -20,7 +20,11 @@ function defaultApi() {
   //   GitHub Pages 不跑 Functions，API 必然跨域；走 CF 还要多一跳
   //   （GH 静态 → CF 预检 → CF 反代 → 源站），而且 CF 边缘偶发 35 秒挂起。
   //   直连只有一跳（GH → 源站 8081），跨域预检省不掉，但少绕一次 CF。
-  if (/github\.io$/i.test(location.hostname)) return DIRECT_HTTPS;
+  // ★★ 2026-12-16 20:45（用户「cf 前端进得去，gh 前端卡住」）：
+  //   GH 版之前锁直连 8081（158.178.244.142），那台是境外单点，运营商线路一抖就
+  //   整站超时（AbortError）；CF 版走 pages.dev 边缘（国内可用的 CDN 节点）一直好。
+  //   改回：GH 版也走 CF 网关（CORS 已放行 *，会话同一套），直连只当备用。
+  if (/github\.io$/i.test(location.hostname)) return CF_ORIGIN;
   return '';
 }
 var API = localStorage.getItem(LS_API);
@@ -28,11 +32,13 @@ if (API === null) API = defaultApi();
 // ★ 2026-12-05：GH 页面统一锁直连。老用户存过 CF 地址（或空）的一并迁过来，
 //   CF 的 token 在直连上无效，清掉让用户重登一次。
 if (/github\.io$/i.test(location.hostname)) {
-  var _needDirect = !API || /pages\.dev/i.test(API);
-  if (_needDirect && API !== DIRECT_HTTPS) {
+  // ★ 2026-12-16：GH 版统一走 CF 网关；旧用户存的直连地址 → 迁回 CF（token 保留试一次，
+  //   无效会自动回登录页）。
+  var _needMig = !API || API === DIRECT_HTTPS;
+  if (_needMig && API !== CF_ORIGIN) {
     try {
-      localStorage.setItem(LS_API, DIRECT_HTTPS);
-      localStorage.removeItem(LS_TOKEN);
+      localStorage.setItem(LS_API, CF_ORIGIN);
+      if (API === DIRECT_HTTPS) localStorage.removeItem(LS_TOKEN);
       /* ★★ 2026-12-11 事故：这里原来还有 removeItem(LS_KEY)，是错的。
          LS_KEY 是【后端访问密钥】（CF KV 的 cfg:backend_key 与源站
          backend/api_key.txt 是同一把），CF 版和直连版通用。
@@ -41,7 +47,7 @@ if (/github\.io$/i.test(location.hostname)) {
          用户看到的就是「数字全空 / 数据刷不出来」。
          只清会话 token（CF 的会话直连不认），密钥留着。 */
     } catch (e) {}
-    API = DIRECT_HTTPS;
+    API = CF_ORIGIN;
   }
 }
 // 老版本在 CF 页面上存了绝对地址（含 pages.dev）→ 回到同源相对路径
