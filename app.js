@@ -6224,7 +6224,7 @@ function loadIntraday(force) {
 var DASH_M = {
   orders: { n: '单量',   unit: '单',    dp: 0 },
   t8:     { n: '准时率', unit: '%',     dp: 1, rate: 1 },
-  likt:   { n: '妥投率', unit: '%',     dp: 1, rate: 1 },
+  likt:   { n: '妥投率', unit: '%',     dp: 2, rate: 1 },
   dissat: { n: '不满率', unit: '%',     dp: 2, rate: 1, lower: 1 },
   eff:    { n: '人效',   unit: '单/人', dp: 1 },
   /* ★ 2026-12-18（用户「单均复合时长不是也可以做趋势图么」） */
@@ -6398,7 +6398,8 @@ function mtrYday(m, t, y) {
 
 function mtrPc(v) { return (v == null || !isFinite(v)) ? null : v * 100; }
 
-function mtrRateCard(m, name, cur, tgtv, higher, tol, t, y) {
+function mtrRateCard(m, name, cur, tgtv, higher, tol, t, y, dp, extra) {
+  dp = dp || 1;
   var L = dashLight(cur, tgtv, higher, tol);
   var cls = L[0] === 'ok' ? 'ok' : (L[0] === 'warn' ? 'warn' : (L[0] === 'bad' ? 'bad' : 'idle'));
   var pl = L[0] === 'ok' ? '达标' : (L[0] === 'warn' ? '关注' : (L[0] === 'bad' ? '超限' : '待数据'));
@@ -6406,10 +6407,11 @@ function mtrRateCard(m, name, cur, tgtv, higher, tol, t, y) {
   var isEff = (m === 'eff');
   return {
     m: m, name: name, cls: cls, pill: pl,
-    val: cur == null ? '—' : Number(cur).toFixed(1),
+    val: cur == null ? '—' : Number(cur).toFixed(dp),
     unit: isEff ? '单/人' : '%',
     sub: '目标 ' + (higher ? '≥' : '≤') + ' ' + tgtv + (isEff ? '' : '%') +
-      (yd == null ? '' : ' · 昨日 ' + (isEff ? Number(yd).toFixed(1) : yd.toFixed(1) + '%')),
+      (extra ? ' · ' + extra : '') +
+      (yd == null ? '' : ' · 昨日 ' + (isEff ? Number(yd).toFixed(dp) : yd.toFixed(dp) + '%')),
     spark: mtrSpark(m, t, y)
   };
 }
@@ -6443,10 +6445,13 @@ function renderDashMain(j) {
       (gap == null ? '' : ' · ' + (gap >= 0 ? '超 ' : '差 ') + fmtNumShort(Math.abs(gap))),
     spark: mtrSpark('orders', t, y)
   });
-  cards.push(mtrRateCard('t8', '准时率', mtrPc(t.t8), tgt.t8, true, 1, t, y));
-  cards.push(mtrRateCard('likt', '妥投率', mtrPc(t.likt), tgt.likt, true, 0.3, t, y));
-  cards.push(mtrRateCard('dissat', '不满率', mtrPc(t.dissat), tgt.dissat, false, 0.5, t, y));
-  cards.push(mtrRateCard('eff', '人效', eff, tgt.eff, true, 2, t, y));
+  cards.push(mtrRateCard('t8', '准时率', mtrPc(t.t8), tgt.t8, true, 1, t, y, 1));
+  /* ★ 2026-12-18（用户「妥投率跟不满意率需要小数点两位。并要有非妥投多少单，不满意多少单」） */
+  cards.push(mtrRateCard('likt', '妥投率', mtrPc(t.likt), tgt.likt, true, 0.3, t, y, 2,
+    t.liktMiss != null ? ('非妥投 ' + num(t.liktMiss) + ' 单') : ''));
+  cards.push(mtrRateCard('dissat', '不满率', mtrPc(t.dissat), tgt.dissat, false, 0.5, t, y, 2,
+    t.dissatCnt != null ? ('不满意 ' + num(t.dissatCnt) + ' 单') : ''));
+  cards.push(mtrRateCard('eff', '人效', eff, tgt.eff, true, 2, t, y, 1));
   var durYd = mtrYday('dur', t, y);
   cards.push({
     m: 'dur', name: '单均复合时长', cls: 'idle', pill: '参考',
@@ -6517,7 +6522,8 @@ function mtrVals(dj, hj) {
 
 function mtrDeltaTxt(m, v) {
   if (m === 'orders') return ' ' + num(Math.round(v));
-  if (m === 't8' || m === 'likt' || m === 'dissat') return ' ' + v.toFixed(1) + 'pp';
+  if (m === 'likt' || m === 'dissat') return ' ' + v.toFixed(2) + 'pp';
+  if (m === 't8') return ' ' + v.toFixed(1) + 'pp';
   if (m === 'eff') return ' ' + v.toFixed(1);
   if (m === 'dur') return ' ' + v.toFixed(1) + ' 秒';
   return ' ' + v.toFixed(1);
@@ -6607,11 +6613,20 @@ function mtrBindLongPress() {
 function distVal(m, x) {
   if (!x) return '—';
   if (m === 'orders') return num(x.orders);
-  if (m === 't8' || m === 'likt') return x[m] == null ? '—' : Number(x[m]).toFixed(1) + '%';
+  if (m === 't8') return x.t8 == null ? '—' : Number(x.t8).toFixed(1) + '%';
+  if (m === 'likt') return x.likt == null ? '—' : Number(x.likt).toFixed(2) + '%';
   if (m === 'dissat') return x.dissat == null ? '—' : Number(x.dissat).toFixed(2) + '%';
   if (m === 'eff') return x.eff == null ? '—' : Number(x.eff).toFixed(1);
   if (m === 'dur') return x.dur == null ? '—' : Number(x.dur).toFixed(1) + ' 秒';
   return '—';
+}
+
+/* 商圈片 / 昨日同期各自的「非妥投 / 不满意」单数（显示在数值下方） */
+function distCnt(m, x) {
+  if (!x) return '';
+  if (m === 'likt' && x.liktMiss != null) return '<i class="ds-sub">非妥投 ' + num(x.liktMiss) + ' 单</i>';
+  if (m === 'dissat' && x.dissatCnt != null) return '<i class="ds-sub">不满意 ' + num(x.dissatCnt) + ' 单</i>';
+  return '';
 }
 
 function distDelta(m, x, y) {
@@ -6638,8 +6653,8 @@ function distTableHtml(m, j) {
   rows.forEach(function (x) {
     var y = x.y || {};
     h += '<tr><td class="nm">' + esc(shortArea(x.name || x.id)) + '</td>' +
-      '<td class="r v">' + distVal(m, x) + '</td>' +
-      '<td class="r d">' + distVal(m, y) + '</td>' +
+      '<td class="r v">' + distVal(m, x) + distCnt(m, x) + '</td>' +
+      '<td class="r d">' + distVal(m, y) + distCnt(m, y) + '</td>' +
       '<td class="r">' + distDelta(m, x, y) + '</td></tr>';
   });
   h += '</tbody></table></div>';

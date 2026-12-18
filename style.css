@@ -1740,3 +1740,5 @@ body.view-mng  #homeView, body.view-mng #opsView{display:none}
 .ds-down{color:#b91c1c;font-weight:600}
 .ds-same{color:#94a3b8}
 .ds-foot{font-size:11px;color:#94a3b8;margin-top:8px}
+/* 商圈片弹窗：数值下方的单量小字（非妥投 N 单 / 不满意 N 单） */
+.ds-sub{display:block;font-style:normal;font-size:10px;color:#94a3b8;margin-top:1px}
