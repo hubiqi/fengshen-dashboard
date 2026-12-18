@@ -4260,8 +4260,14 @@ function dvrSearch() {
   openGapTrace(tid, '');
 }
 
+/* ★ 2026-12-19（用户「这里的群怎么不全，也不支持搜索」）：
+   推送群从原生 select 改成「搜索框 + 可滚动单选列表」；
+   后端 /api/deliver/groups 改为翻完全部页的群列表（原来只取第一页被截断）。 */
+var GAP_PICK = { id: '', name: '', list: [] };
+
 function openGapCfg() {
   var c = (GAP.data && GAP.data.cfg) || {};
+  GAP_PICK = { id: c.group || '', name: (c.groupName || c.group || ''), list: [] };
   applyModal({
     head: '送达偏差设置',
     body: '<div id="gcBody"><div class="dt-tip">阈值：骑手点「送达」时的定位与收货地址' +
@@ -4275,39 +4281,88 @@ function openGapCfg() {
       '<input class="dt-in" id="gcThr" type="number" value="' + (c.thresholdM || 50) + '"></div>' +
 
       '<div class="dt-row"><span>推送群</span>' +
-      '<select class="dt-in" id="gcGrp"><option value="">（不推送）</option></select></div>' +
+      '<b class="dt-val gc-cur" id="gcGrpCur">' + esc(GAP_PICK.name || '（不推送）') + '</b></div>' +
+      '<div class="gc-box">' +
+      '<input class="dt-in gc-q" id="gcGrpQ" type="search" placeholder="搜索群名（如：福州、操作群）…" autocomplete="off">' +
+      '<div class="gc-list" id="gcGrpList"><div class="gc-hint">正在加载群列表…</div></div>' +
+      '</div>' +
       '<div class="am-foot"><button class="ap-btn" onclick="saveGapCfg()">保存</button></div>' +
       '</div>'
   });
+  var qEl = document.getElementById('gcGrpQ');
+  if (qEl) qEl.oninput = function () { gapGrpPaint(); };
+  var listEl = document.getElementById('gcGrpList');
+  if (listEl) listEl.onclick = function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('.gc-opt') : null;
+    if (el) gapGrpPick(el.getAttribute('data-id') || '');
+  };
   api('/api/deliver/groups').then(function (j) {
-    var sel = document.getElementById('gcGrp');
-    if (!sel || !j || !j.ok) return;
-    var cur = c.group || '';
-    (j.groups || []).forEach(function (g) {
-      var o = document.createElement('option');
-      o.value = g.id;
-      o.textContent = g.name + (g.n ? '（' + g.n + '人）' : '');
-      if (g.id === cur) o.selected = true;
-      sel.appendChild(o);
-    });
-    if (cur && !sel.value) {
-      var o2 = document.createElement('option');
-      o2.value = cur; o2.textContent = c.groupName || ('当前：' + cur);
-      o2.selected = true; sel.appendChild(o2);
+    if (!j || !j.ok) {
+      var l0 = document.getElementById('gcGrpList');
+      if (l0) l0.innerHTML = '<div class="gc-hint">群列表取不到，稍后再试</div>';
+      return;
     }
-  }).catch(function () {});
+    var lst = j.groups || [];
+    var has = false;
+    for (var i = 0; i < lst.length; i++) if (lst[i].id === GAP_PICK.id) has = true;
+    if (GAP_PICK.id && !has) lst.unshift({ id: GAP_PICK.id, name: GAP_PICK.name || GAP_PICK.id, n: 0 });
+    GAP_PICK.list = lst;
+    gapGrpPaint();
+  }).catch(function () {
+    var l1 = document.getElementById('gcGrpList');
+    if (l1) l1.innerHTML = '<div class="gc-hint">群列表加载失败</div>';
+  });
+}
+
+function gapGrpPick(id) {
+  if (!id) {
+    GAP_PICK.id = ''; GAP_PICK.name = '';
+  } else {
+    for (var i = 0; i < GAP_PICK.list.length; i++) {
+      if (GAP_PICK.list[i].id === id) {
+        GAP_PICK.id = id; GAP_PICK.name = GAP_PICK.list[i].name || id;
+        break;
+      }
+    }
+  }
+  var cur = document.getElementById('gcGrpCur');
+  if (cur) cur.textContent = GAP_PICK.name || '（不推送）';
+  gapGrpPaint();
+}
+
+function gapGrpPaint() {
+  var box = document.getElementById('gcGrpList');
+  if (!box) return;
+  var qEl = document.getElementById('gcGrpQ');
+  var qq = String((qEl && qEl.value) || '').trim().toLowerCase();
+  var all = GAP_PICK.list || [];
+  var h = '<div class="gc-opt' + (!GAP_PICK.id ? ' on' : '') + '" data-id="">' +
+    '<span>（不推送）</span></div>';
+  var n = 0;
+  for (var i = 0; i < all.length; i++) {
+    var g = all[i];
+    if (qq && String(g.name || '').toLowerCase().indexOf(qq) < 0) continue;
+    n++;
+    h += '<div class="gc-opt' + (g.id === GAP_PICK.id ? ' on' : '') + '" data-id="' +
+      esc(g.id) + '"><span>' + esc(g.name || g.id) + '</span>' +
+      (g.n ? '<em>' + g.n + '人</em>' : '') + '</div>';
+  }
+  var tip = '';
+  if (!all.length) tip = '正在加载群列表…';
+  else if (qq) tip = n ? ('匹配 ' + n + ' / ' + all.length + ' 个群') : '没有匹配的群';
+  else tip = '共 ' + all.length + ' 个群 · 输入关键字筛选';
+  if (qq && !n) h += '<div class="gc-hint gc-none">没有匹配「' + esc(qq) + '」的群</div>';
+  box.innerHTML = '<div class="gc-hint">' + esc(tip) + '</div>' + h;
 }
 
 function saveGapCfg() {
-  var g = document.getElementById('gcGrp');
-  var grpName = g && g.selectedIndex >= 0 ? g.options[g.selectedIndex].textContent : '';
   var body = {
     enabled: document.getElementById('gcEn').checked,
     autoPush: document.getElementById('gcPush').checked,
     thresholdM: Number(document.getElementById('gcThr').value || 50),
 
-    group: g ? g.value : '',
-    groupName: (grpName || '').replace(/（.*?）/g, '')
+    group: GAP_PICK.id || '',
+    groupName: GAP_PICK.name || ''
   };
   body._acct = ACCT;
   api('/api/deliver/cfg?acct=' + q(ACCT), {
