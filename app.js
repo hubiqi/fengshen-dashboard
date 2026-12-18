@@ -1451,12 +1451,24 @@ function exportCsv(rows) {
   if (tip) tip.textContent = '已导出 ' + rows.length + ' 行 CSV';
 }
 
+/* ★ 2026-12-18（用户「商圈片跟站点明细都要做下名称短化，去除区/市左边的文字」）：
+   「福州鼓楼区茶亭西湖商圈片」→「茶亭西湖商圈片」；
+   「福州福清市福清万达站-UB」→「福清万达站-UB」（与既有 replace(/^.*?区/,'') 一致）。
+   只用于显示，id / 筛选键仍用原名。 */
+function shortArea(n) {
+  n = String(n == null ? '' : n);
+  var i = n.indexOf('区');
+  if (!(i > 0)) i = n.indexOf('市');
+  return (i > 0) ? n.slice(i + 1) : n;
+}
+
 function itemHtml(r) {
   // ★ 骑手行：站点与名字【同一行并排】（用户 2026-10-05）。
   //   站点是骑手的归属信息，比名字次要，所以用小字灰色跟在名字后面。
   //   siteCount>1 说明该骑手区间内跨站点，不静默挑一个冒充，显式提示。
-  var nm = '<b>' + esc(r.name || r.id) + '</b>' +
-    (r.siteName ? '<span class="site">' + esc(r.siteName) +
+  var _short = (S.level === 'district' || S.level === 'site');
+  var nm = '<b>' + esc(_short ? shortArea(r.name || r.id) : (r.name || r.id)) + '</b>' +
+    (r.siteName ? '<span class="site">' + esc(shortArea(r.siteName)) +
       (r.siteCount > 1 ? '<i class="multi">多</i>' : '') + '</span>' : '');
   // ★ 2026-11-24：维度行 —— 左边「完单 + 当前维度值」，右边逐日迷你趋势图。
   //   单量维度时只显示一个「单量」，不再「完单」「单量」各来一遍。
@@ -1662,7 +1674,7 @@ function renderListBar(rows) {
       siteNames.map(function (nm) {
         return '<label class="msel-it"><input type="checkbox" data-site="' + esc(nm) + '"' +
           ((allOn || (sel && sel.indexOf(nm) >= 0)) ? ' checked' : '') +
-          '><span>' + esc(nm) + '</span></label>';
+          '><span>' + esc(shortArea(nm)) + '</span></label>';
       }).join('') +
       '</div></div></div>';
   }
@@ -2081,7 +2093,7 @@ function renderInsight(rows) {
   bad.sort(function (a, b) { return (a.t8 || 0) - (b.t8 || 0); });
   var parts = [];
   bad.slice(0, 3).forEach(function (r) {
-    parts.push((r.name || r.id) + ' <b style="font-size:12.5px">' + pct(r.t8) + '</b>');
+    parts.push(shortArea(r.name || r.id) + ' <b style="font-size:12.5px">' + pct(r.t8) + '</b>');
   });
   var h = '';
   if (bad.length) {
@@ -3624,7 +3636,7 @@ function deliverRow(r) {
   return '<div class="dvr-item dvr-click" onclick="openOrder(\'' +
       esc(r.trackingId || '') + '\')">' +
     '<div class="dvr-1"><span class="dvr-seq">' + esc(seq) + '</span>' +
-    '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
+    '<span class="dvr-site">' + esc(shortArea(r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
     '<span class="dvr-t">' + used + (left ? ' · ' + left : '') + '</span>' +
     '<span class="dvr-go">明细 ›</span></div>' +
     '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
@@ -3643,7 +3655,7 @@ function gapRow(r) {
     esc(r.team || '') + '\')"';
   return '<div class="dvr-item dvr-click"' + act + '>' +
     '<div class="dvr-1"><span class="dvr-seq">' + (r.seq ? '#' + esc(r.seq) : '') + '</span>' +
-    '<span class="dvr-site">' + esc((r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
+    '<span class="dvr-site">' + esc(shortArea(r.site || '') + ' · ' + (r.knight || '')) + '</span>' +
     '<span class="dvr-t">' + t + ' 送达</span></div>' +
     '<div class="dvr-2">' + esc(r.addr || '') + '</div>' +
     '<div class="dvr-3"><b class="' + (r.gapM > thr ? 'dvr-over' : '') + '">偏差 ' +
@@ -6625,7 +6637,7 @@ function distTableHtml(m, j) {
     '</tr></thead><tbody>';
   rows.forEach(function (x) {
     var y = x.y || {};
-    h += '<tr><td class="nm">' + esc(x.name || x.id) + '</td>' +
+    h += '<tr><td class="nm">' + esc(shortArea(x.name || x.id)) + '</td>' +
       '<td class="r v">' + distVal(m, x) + '</td>' +
       '<td class="r d">' + distVal(m, y) + '</td>' +
       '<td class="r">' + distDelta(m, x, y) + '</td></tr>';
