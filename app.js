@@ -3238,11 +3238,41 @@ function renderMng() {
     '<div class="mtitle">数据同步 / 存储占用在「运营」页最下面；账号切换点右上角胶囊。</div>';
 }
 
+/* ★★ 2026-12-18（用户「每次刷新网页这些模块都要慢慢出来么」）：
+   首页各模块都做一层 localStorage 缓存（stale-while-revalidate）——
+   刷新网页先用上次数据秒开，后台网络返回后再静默替换。
+   按 账号 分 key，避免切换账号看到别的账号的旧数。 */
+var SWR_P = 'fs_swr_';
+function swrKey(k) { return SWR_P + (ACCT || '_') + '_' + k; }
+function swrGet(k) {
+  try {
+    var s = localStorage.getItem(swrKey(k));
+    if (!s) return null;
+    var o = JSON.parse(s);
+    return (o && o.at && o.d) ? o : null;
+  } catch (e) { return null; }
+}
+function swrSet(k, d) {
+  try { localStorage.setItem(swrKey(k), JSON.stringify({ at: Date.now(), d: d })); } catch (e) {}
+}
+
 function loadHome(force) {
   if (HOME.loading && !force) return;
   HOME.loading = true;
   var box = $('homeView');
   if (!box) return;
+  /* 先用上次的缓存把整页画出来（秒开），网络请求照常发，回来再覆盖 */
+  if (!HOME.data) {
+    var _ch = swrGet('home');
+    if (_ch) {
+      HOME.data = _ch.d;
+      if (!HOME.alerts) {
+        var _ca = swrGet('alerts');
+        if (_ca) HOME.alerts = _ca.d;
+      }
+      renderHome(_ch.d);
+    }
+  }
   if (!HOME.data) box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>正在汇总…</h3></div></div>';
   // ★ 2026-12-16：CF 网关偶发 10~20 秒才回（实测 4 次里 1 次 20s 超时）；
   //   默认 15 秒超时会让首页直接「汇总失败 AbortError」。首页这条放宽到 25 秒。
@@ -3255,11 +3285,12 @@ function loadHome(force) {
         return;
       }
       HOME.data = j;
+      swrSet('home', j);
       renderHome(j);
       // 超时预警：只读服务端缓存（绝不在首页请求里跑长轮询）
       loadDeliver();          // 配送中 / 送达偏差（实时区，和预警一起刷）
       api('/api/alerts' + (ACCT ? '?acct=' + q(ACCT) : ''))
-        .then(function (a) { HOME.alerts = a; renderAlerts(a); loadDeliver(); })
+        .then(function (a) { HOME.alerts = a; swrSet('alerts', a); renderAlerts(a); loadDeliver(); })
         .catch(function () {});
     })
     .catch(function (e) {
@@ -3582,8 +3613,12 @@ function alertPick(a, key) {
 var GAP = { data: null, tab: 'del', at: 0 };
 
 function loadDeliver() {
+  if (!GAP.data) {
+    var _cg = swrGet('deliver');
+    if (_cg) { GAP.data = _cg.d; GAP.at = _cg.at; deliverLine(); }
+  }
   api('/api/deliver?acct=' + q(ACCT)).then(function (j) {
-    if (j && j.ok) { GAP.data = j; GAP.at = Date.now(); deliverLine(); }
+    if (j && j.ok) { GAP.data = j; GAP.at = Date.now(); swrSet('deliver', j); deliverLine(); }
   }).catch(function () {});
 }
 
@@ -4742,6 +4777,7 @@ function alertPollTick() {
       // 后端快照的 at 没变说明没刷新过，不重绘（避免闪）
       if (HOME.alerts && HOME.alerts.at === a.at) return;
       HOME.alerts = a;
+      swrSet('alerts', a);
       renderAlerts(a);
       updateAlertBadge(a);
     })
@@ -4803,9 +4839,14 @@ function applyWindowsText(cfg) {
 function loadApply(force) {
   if (APPLY.loading) return;
   APPLY.loading = true;
+  if (!APPLY.data) {
+    var _cj = swrGet('apply');
+    if (_cj) { APPLY.data = _cj.d; renderApplyCard(); }
+  }
   applyApi('').then(function (j) {
     APPLY.loading = false;
     APPLY.data = j;
+    swrSet('apply', j);
     renderApplyCard();
   }).catch(function () {
     APPLY.loading = false;
@@ -4822,10 +4863,20 @@ var ATT = { data: null, timer: null, loading: false, filter: 'issue' };
 function loadAtt(force) {
   if (ATT.loading) return;
   ATT.loading = true;
+  if (!ATT.data) {
+    var _ca = swrGet('att');
+    if (_ca) {
+      ATT.data = _ca.d;
+      renderAttCard();
+      var _b0 = $('attBody');
+      if (_b0) paintAtt(_b0);
+    }
+  }
   api('/api/attendance/live?acct=' + q(ACCT) + (force ? '&force=1' : '')).then(function (j) {
     ATT.loading = false;
     if (!j || !j.ok) return;
     ATT.data = j;
+    swrSet('att', j);
     renderAttCard();
     var body = $('attBody');
     if (body) paintAtt(body);
@@ -4972,10 +5023,20 @@ var DUTY = { data: null, loading: false, timer: null, tab: 'current' };
 function loadDuty() {
   if (DUTY.loading) return;
   DUTY.loading = true;
+  if (!DUTY.data) {
+    var _cd = swrGet('duty');
+    if (_cd) {
+      DUTY.data = _cd.d;
+      renderDutyCard();
+      var _db0 = $('dutyBody');
+      if (_db0) paintDuty(_db0);
+    }
+  }
   api('/api/duty?acct=' + q(ACCT)).then(function (j) {
     DUTY.loading = false;
     if (!j || !j.ok) return;
     DUTY.data = j;
+    swrSet('duty', j);
     renderDutyCard();
     var b = $('dutyBody');
     if (b) paintDuty(b);
@@ -6210,11 +6271,20 @@ function dashLight(cur, tgt, higher, tol) {
 function loadIntraday(force) {
   if (DASH.loading) return;
   DASH.loading = true;
+  /* 先用上次的分时趋势秒开（缓存超过 30 分钟就不用，避免看到过期曲线） */
+  if (!DASH.data) {
+    var _ci = swrGet('intraday');
+    if (_ci && (Date.now() - _ci.at) < 1800000 && _ci.d && _ci.d.ok) {
+      DASH.data = _ci.d;
+      renderDashMain();
+    }
+  }
   var t0 = Date.now();
   api('/api/intraday?acct=' + q(ACCT) + (force ? '&force=1' : '')).then(function (j) {
     DASH.loading = false;
     if (!j || !j.ok) return;
     DASH.data = j;
+    swrSet('intraday', j);
     DASH.lastMs = Date.now() - t0;
     NEWDELTA = {};
     renderDashMain();
