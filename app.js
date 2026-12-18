@@ -6966,12 +6966,12 @@ var _lastSig = '';
 var NEWDATA = false;
 function markNewData() {
   NEWDATA = true;
-  var el = $('newDataChip');
+  var el = $('newDataBtn');
   if (el) el.hidden = false;
 }
 function clearNewData() {
   NEWDATA = false;
-  var el = $('newDataChip');
+  var el = $('newDataBtn');
   if (el) el.hidden = true;
 }
 

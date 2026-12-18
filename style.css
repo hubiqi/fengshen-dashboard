@@ -1625,7 +1625,14 @@ body.view-mng  #homeView, body.view-mng #opsView{display:none}
 .mng .mtitle{font-size:12px;color:var(--mut);padding:4px 6px 8px}
 
 /* 「有新数据」提示条：浮在顶栏下面，不再占位/盖标题 */
-.newdata{position:fixed;top:60px;left:0;right:0;z-index:26;margin:0 auto}
+/* ★ 2026-12-18：新数据提示改为顶栏里的蓝色「立即更新」按钮（原来的黑色浮条去掉） */
+.newdata-btn{margin-left:auto;background:#1f6feb;color:#fff;border:0;border-radius:999px;
+  font:inherit;font-size:12px;font-weight:600;padding:6px 13px;cursor:pointer;
+  box-shadow:0 2px 8px rgba(31,111,235,.30);white-space:nowrap}
+.newdata-btn:active{opacity:.85}
+.newdata-btn[hidden]{display:none}
+.topbar .newdata-btn+.top-chip{margin-left:8px}
+.topbar h1+.newdata-btn+.top-chip{margin-left:8px}
 
 /* ★★ 2026-12-15：运营页筛选条折叠（默认只露 层级 seg + 日期▾ + 维度▾） */
 .filtbar{display:flex;gap:8px;margin:0 0 10px;padding:0 12px}
