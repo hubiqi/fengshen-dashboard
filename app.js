@@ -3437,6 +3437,13 @@ function alertPdelta(r) {
   return '<em class="pdelta ' + cls + '" title="平台预测比期望送达晚 ' + txt +
     ' 分钟">预测 ' + txt + ' 分</em>';
 }
+/* ★ 2026-12-18（用户「距离商家多少米，距离顾客多少米」）：1km 以内按米显示 */
+function alertDist(km) {
+  if (km == null || !isFinite(km)) return '';
+  if (km < 1) return Math.round(km * 1000) + ' 米';
+  return Number(km).toFixed(1) + 'km';
+}
+
 function alertOneCard(r) {
   // ★ 2026-12-07：用户反馈单（异常盒子）多数是已完成单，
   //   显示"超时 1238 分"只会误导 —— 它要的是「待处理」，不是超时。
@@ -3523,8 +3530,8 @@ function alertOneCard(r) {
       esc(r.addr || r.customer) + '</div>' : '') +
     '<div class="ac-r4">' +
       (isFb ? '' : alertPdelta(r)) +
-      (r.distUser != null ? '<span>距顾客 ' + r.distUser.toFixed(1) + 'km</span>' :
-        (r.distShop != null ? '<span>距商家 ' + r.distShop.toFixed(1) + 'km</span>' : '')) +
+      (r.distUser != null ? '<span>距顾客 ' + alertDist(r.distUser) + '</span>' :
+        (r.distShop != null ? '<span>距商家 ' + alertDist(r.distShop) + '</span>' : '')) +
       (r.usedMin != null ? '<span>用时 ' + r.usedMin + ' 分</span>' : '') +
       (r.back !== '' && r.back != null ? '<span>背单 ' + esc(String(r.back)) +
         (Number(r.maxLoad) > 0 ? '/' + esc(String(r.maxLoad)) : '') + '</span>' : '') +
