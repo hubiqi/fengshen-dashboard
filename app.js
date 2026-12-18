@@ -5994,6 +5994,9 @@ function applyCfgPaint(j) {
   var cfg = (j && j.cfg) || {};
   APPLY_TEAMS = (j && j.teams) || [];
     var bo = cfg.backorder || {};
+    // ★ 2026-12-18（用户「时段结束时间+10 要能自定义，默认 10；时段结束时间判断加个开关，
+    //   默认开启、可点击关闭」）：骑手末单预估规则的两项配置
+    var ea = cfg.etaApprove || {};
     var opts = function (val, list) {
       return (list || [['approve', '通过'], ['reject', '拒绝'], ['', '不处理']]).map(function (x) {
         return '<option value="' + x[0] + '"' + (String(val || '') === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
@@ -6034,6 +6037,14 @@ function applyCfgPaint(j) {
         '<div class="ap-pr"><span>背单数大于</span>' +
         '<input id="apBoTh" type="number" value="' + (bo.threshold || 8) + '" style="width:70px">' +
         '<em style="color:#94a3b8;font-size:11.5px">→ 强制通过</em></div>' +
+
+        '<div class="ap-sec">骑手末单预估<em style="font-weight:400;color:#94a3b8">在途末单预计送达 ≥ 时段结束 + N 分 → 默认通过</em></div>' +
+        '<div class="ap-pr"><span>时段结束判断<em>关掉后不再按末单时间放过</em></span>' +
+        '<select id="apEtaOn">' + opts(ea.enabled === false ? '' : 'approve',
+          [['approve', '开启'], ['', '关闭']]) + '</select></div>' +
+        '<div class="ap-pr"><span>时段结束 +（分钟）<em>默认 10</em></span>' +
+        '<input id="apEtaAfter" type="number" min="0" max="180" value="' +
+        (ea.afterMin != null ? Number(ea.afterMin) : 10) + '" style="width:80px"></div>' +
 
         '<div class="ap-sec">自定义时段<em style="font-weight:400;color:#94a3b8">时段外不干预，交给平台超时自动处理</em></div>' +
         '<div id="apCps">' + cps + '</div>' +
@@ -6168,6 +6179,15 @@ function applySaveCfg() {
       enabled: document.getElementById('apBoOn').value === 'approve',
       operator: 'gt',
       threshold: Number(document.getElementById('apBoTh').value || 8)
+    },
+    etaApprove: {
+      enabled: document.getElementById('apEtaOn').value === 'approve',
+      afterMin: (function () {
+        var v = document.getElementById('apEtaAfter').value;
+        var n = Number(v === '' ? 10 : v);
+        if (!isFinite(n) || n < 0) n = 10;
+        return Math.floor(n);
+      })()
     },
     defaultAction: document.getElementById('apDef').value,
     rejectReason: document.getElementById('apReason').value
