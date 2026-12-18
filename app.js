@@ -4269,84 +4269,43 @@ function renderAlerts(a) {
   var host = document.getElementById('hmAlerts');
   if (!host) return;
   if (!a || a.ok === false) {
-    host.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>实时超时预警' + hmDot('alerts') + '</h3>' +
-      '<span class="go" onclick="alertsForce()">刷新</span></div>' +
-      '<div class="hm-row"><span class="lbl">' +
-      esc((a && (a.msg || a.err)) || '未就绪') + '</span></div></section>';
+    host.innerHTML = '<div class="mtr-card ops idle">' +
+      '<div class="mtr-top"><span class="mtr-name">实时超时预警</span>' +
+      '<span class="mtr-pill">未就绪</span></div>' +
+      '<div class="mtr-val">—</div>' +
+      '<div class="mtr-sub">' + esc((a && (a.msg || a.err)) || '加载中…') + '</div>' +
+      '<div class="mtr-ft"><span></span>' +
+      '<span class="lnk" onclick="alertsForce()">立即更新</span></div></div>';
     return;
   }
-  var risk = a.risk || [];
-  // ★ 2026-12-07：加了自动轮询后，标题右侧显示「X 秒前」，手动按钮改叫「立即更新」
-  var _failTxt = ((a.failed || []).length)
-    ? ' · <b style="color:#b35a00">' + a.failed.map(function (f) {
-        return esc(f.name || f.team); }).join('/') + ' 取数失败</b>' : '';
-  var head = '<div class="hm-head"><h3>实时超时预警' + hmDot('alerts') +
-    (a.total || _failTxt ? '<span class="hint">在途 ' + a.total + ' 单' +
-      (a.lateN ? ' · 超时 ' + a.lateN : '') + _failTxt + '</span>' : '') +
-    '</h3><span class="go" onclick="alertsForce()">' +
-    '<i id="alertsFresh" class="fresh">刚刚</i> 立即更新</span></div>';
-  /* ★ 2026-12-07（用户「只要预警这几个就行了」+ 调度台截图）：
-     预警区顶部只留「催单 / 取消 / 急单 / 异常」四个计数，
-     口径来自后端 warn：催单=USER_ORDER_REMINDS、取消=cancelApplyOrder、
-     急单=isRushOrder、异常=EXCEPTION_APPLY。原来的在途分布/报备四行去掉。 */
+  var failTxt = ((a.failed || []).length)
+    ? (a.failed.map(function (f) { return esc(f.name || f.team); }).join('/') + ' 取数失败')
+    : '';
+  /* 首页汇总 = 四类预警单全部（口径同弹窗「全部」） */
+  var shown = alertPick(a, '');
+  var cnt = shown.length, lateN = 0;
+  for (var i = 0; i < shown.length; i++) {
+    var r = shown[i];
+    if (!(r.fb && r.fb.length) && r.lateMin != null) lateN++;
+  }
   var w4 = a.warn || {};
-  function wb(key, label, n, cls) {
-    return '<div class="w4 ' + cls + (n ? ' on' : '') +
-      (WARN_F === key ? ' sel' : '') + '" onclick="warnPick(\'' + key + '\')">' +
-      label + '<b>' + (n || 0) + '</b></div>';
-  }
-  var statHtml = '<div class="hm-warn4">' +
-    wb('urge', '催单', w4.urge, 'w-urge') +
-    wb('cxl', '取消', w4.cancel, 'w-cxl') +
-    wb('rush', '急单', w4.rush, 'w-rush') +
-    wb('exc', '异常', w4.exc, 'w-exc') + '</div>' +
-    '<div id="hmDeliver"><div class="dvr-line"><span class="lbl">配送中</span>' +
-    '<span class="val">—</span></div></div>';
-  if (!risk.length) {
-    host.innerHTML = '<section class="hm-sec">' + head + statHtml +
-      '<div class="hm-row"><span class="lbl">' + (a.total ? '全部准时，无超时风险' : (a.msg || '暂无在途订单')) +
-      '</span><span class="val">正常</span></div>' +
-      ((a.failed || []).length ? '<div class="ac-fail">' +
-        a.failed.map(function (f) { return esc(f.name || f.team); }).join('、') +
-        ' 本次取数失败，数据可能不全，点「立即更新」重试</div>' : '') +
-      '</section>';
-    deliverLine();
-    return;
-  }
-  /* ★ 2026-12-06（用户「你就按照原版显示呀」）：
-     照调度台异常单卡片的结构来 —— 单号 / 商家 / 收货地址 / 状态 / 用时 /
-     背单 / 标签，而不是只给一个骑手名 + 19 位运单号。 */
-
-  /* ★★ 2026-12-11（用户「实时超时只要显示汇总然后合并到今日运营状态，
-     点击对应的分类再弹窗显示骑手明细」）：
-     首页只留 标题 + 四分类计数 + 一行状态；明细全部收进 warnPick() 的弹窗，
-     首页少占两屏、信息一点没少。 */
-  var shown = alertPick(a, WARN_F);      // 汇总的「待处理 N 单」也走同一份口径
-  var _cnt = shown.length, _lateN = 0;
-  for (var _i = 0; _i < shown.length; _i++) {
-    var _r = shown[_i];
-    if (!(_r.fb && _r.fb.length) && _r.lateMin != null) _lateN++;
-  }
-  var statusLbl = _cnt
-    ? '待处理 <b>' + _cnt + '</b> 单' +
-      (_lateN ? ' · 已超时 <b class="bad">' + _lateN + '</b>' : '')
+  var cls = cnt ? (lateN ? 'bad' : 'warn') : 'ok';
+  var pill = cnt ? (lateN ? ('超时 ' + lateN) : ('待处理 ' + cnt)) : '正常';
+  var sub = cnt
+    ? ((lateN ? '已超时 ' + lateN + ' · ' : '') +
+       '催单 ' + (w4.urge || 0) + ' · 急单 ' + (w4.rush || 0) +
+       ' · 异常 ' + (w4.exc || 0) + ((w4.cancel || 0) ? ' · 取消 ' + w4.cancel : ''))
     : (a.total ? '全部准时，无超时风险' : (a.msg || '暂无在途订单'));
-  host.innerHTML =
-    '<div class="dsub-head">' +
-      '<span class="dsub-t">实时超时预警' + hmDot('alerts') + '</span>' +
-      '<span class="dsub-hint">' +
-        ((a.failed || []).length
-          ? '<b style="color:#b35a00">' + a.failed.map(function (f) {
-              return esc(f.name || f.team); }).join('/') + ' 取数失败</b>'
-          : (a.total || 0) + ' 单在途') +
-      '</span>' +
-      '<span class="go" onclick="alertsForce()">立即更新</span>' +
-    '</div>' +
-    statHtml +
-    '<div class="hm-row"><span class="lbl">' + statusLbl + '</span>' +
-      (_cnt ? '<span class="val go" onclick="warnPick(\'\')">看明细 ›</span>'
-            : '<span class="val">正常</span>') +
-    '</div>';
+  host.innerHTML = '<div class="mtr-card ops ' + cls + '">' +
+    '<div class="mtr-top"><span class="mtr-name">实时超时预警</span>' +
+      '<span class="mtr-pill">' + pill + '</span></div>' +
+    '<div class="mtr-val">' + cnt + '<span class="mtr-unit">单待处理</span></div>' +
+    '<div class="mtr-sub">' + esc(sub) + '</div>' +
+    (failTxt ? '<div class="mtr-sub mtr-warnrow">' + failTxt + '</div>' : '') +
+    '<div id="hmDeliver"></div>' +
+    '<div class="mtr-ft"><span>' + (a.lateN ? ('已超时 ' + a.lateN + ' 单') : '') + '</span>' +
+      '<span class="lnk" onclick="alertsForce()">立即更新</span>' +
+      '<span class="lnk" onclick="warnPick(\'\')">明细 ›</span></div></div>';
   deliverLine();
 }
 
@@ -4869,28 +4828,25 @@ function renderAttCard() {
   if (!box) return;
   var j = ATT.data;
   if (!j) {
-    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>出勤' + hmDot('duty') + hmDot('duty') + '</h3></div>' +
-      '<div class="hm-row"><span class="lbl">加载中…</span></div></section>';
+    box.innerHTML = '<div class="mtr-card ops idle">' +
+      '<div class="mtr-top"><span class="mtr-name">出勤</span><span class="mtr-pill">加载中</span></div>' +
+      '<div class="mtr-val">—</div><div class="mtr-sub">加载中…</div></div>';
     return;
   }
   var s = j.sum || {}, p = j.period || {};
   var rate = s.rate == null ? '—' : s.rate + '%';
-  var w = function (n) { return n > 0 && s.scheduled > 0; };
-  box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>出勤' +
-    '<span class="hint">' + esc(p.name || '') + ' · 实时</span></h3>' +
-    '<span class="go" onclick="openAtt()">明细 ›</span></div>' +
-    '<div class="hm-big hm-big4">' +
-    '<div class="hm-cell"><div class="k">应排</div><div class="v">' + (s.scheduled || 0) + '</div>' +
-    '<div class="d">' + (s.riders || 0) + ' 人可查</div></div>' +
-    '<div class="hm-cell"><div class="k">出勤率</div><div class="v">' + rate + '</div>' +
-    '<div class="d">已出勤 ' + (s.attend || 0) + '</div></div>' +
-    '<div class="hm-cell"><div class="k">在线</div><div class="v" style="color:' +
-    (s.online > 0 ? '#0f766e' : '#94a3b8') + '">' + (s.online || 0) + '</div>' +
-    '<div class="d">' + (s.zeroOrder ? '零单 ' + s.zeroOrder : '零单 0') + '</div></div>' +
-    '<div class="hm-cell"><div class="k">排班未在线</div><div class="v" style="color:' +
-    (s.notOnline > 0 ? '#c2410c' : '#94a3b8') + '">' + (s.notOnline || 0) + '</div>' +
-    '<div class="d">' + (s.exception ? '异常 ' + s.exception : '无异常') + '</div></div>' +
-    '</div></section>';
+  var exc = s.exception || 0, noOn = s.notOnline || 0;
+  var rn = Number(s.rate) || 0;
+  var cls = rn >= 85 ? 'ok' : (rn >= 50 ? 'warn' : 'bad');
+  var pill = rn >= 85 ? '正常' : (rn >= 50 ? '关注' : '偏低');
+  box.innerHTML = '<div class="mtr-card ops ' + cls + '">' +
+    '<div class="mtr-top"><span class="mtr-name">出勤</span>' +
+      '<span class="mtr-pill">' + pill + '</span></div>' +
+    '<div class="mtr-val">' + rate + '<span class="mtr-unit">出勤率</span></div>' +
+    '<div class="mtr-sub">在线 ' + (s.online || 0) + ' / 应排 ' + (s.scheduled || 0) +
+      ' · 未在线 ' + noOn + ' · 已出勤 ' + (s.attend || 0) + '</div>' +
+    '<div class="mtr-ft"><span>' + esc(p.name || '') + ' · 实时</span>' +
+      '<span class="lnk" onclick="openAtt()">明细 ›</span></div></div>';
 }
 
 function openAtt() {
@@ -5187,28 +5143,27 @@ function renderDutyCard() {
   if (!box) return;
   var j = DUTY.data;
   if (!j) {
-    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>值班预警</h3>' +
-      '<span class="hint">扫描中…</span></div></section>';
+    box.innerHTML = '<div class="mtr-card ops idle">' +
+      '<div class="mtr-top"><span class="mtr-name">值班预警</span><span class="mtr-pill">加载中</span></div>' +
+      '<div class="mtr-val">—</div><div class="mtr-sub">扫描中…</div></div>';
     return;
   }
   var cur = j.current || {}, all = j.allday || {};
   var cn = (cur.dur || []).length + (cur.order || []).length;
   var an = (all.dur || []).length + (all.order || []).length;
   var pname = (j.period || {}).name || '';
-  var row = function (label, d, n) {
-    return '<div class="hm-row' + (n > 0 ? ' warn' : '') + '">' +
-      '<span class="lbl">' + label + '</span><span class="val">' +
-      '<b style="color:' + (n > 0 ? '#c2410c' : '#0f766e') + '">' + n + '</b> 人' +
-      '<em>' + (d.ok === false ? '取数失败' :
-        ('时长 ' + (d.dur || []).length + ' · 单量 ' + (d.order || []).length)) + '</em></span></div>';
-  };
-  box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>值班预警' +
-    dutyHbHtml(j) +
-    '<span class="hint">' + esc(pname) + ' · ' +
-    esc(new Date((j.at || 0) * 1000).toTimeString().slice(0, 5)) + '</span></h3>' +
-    '<span class="go" onclick="openDuty()">明细 ›</span></div><div class="hm-rows">' +
-    row('当前时段', cur, cn) + row('全天', all, an) +
-    '</div></section>';
+  var bad = cur.ok === false;
+  var cls = bad ? 'bad' : (cn ? 'warn' : 'ok');
+  var pill = bad ? '取数失败' : (cn ? '预警' : '正常');
+  box.innerHTML = '<div class="mtr-card ops ' + cls + '">' +
+    '<div class="mtr-top"><span class="mtr-name">值班预警' + dutyHbHtml(j) + '</span>' +
+      '<span class="mtr-pill">' + pill + '</span></div>' +
+    '<div class="mtr-val">' + cn + '<span class="mtr-unit">人当前时段</span></div>' +
+    '<div class="mtr-sub">时长 ' + ((cur.dur || []).length) + ' · 单量 ' + ((cur.order || []).length) +
+      ' · 全天 ' + an + ' 人</div>' +
+    '<div class="mtr-ft"><span>' + esc(pname) + ' · ' +
+      esc(new Date((j.at || 0) * 1000).toTimeString().slice(0, 5)) + '</span>' +
+      '<span class="lnk" onclick="openDuty()">明细 ›</span></div></div>';
 }
 
 function openDuty() {
@@ -5653,29 +5608,23 @@ function renderApplyCard() {
   if (!box) return;
   var j = APPLY.data;
   if (!j || !j.ok) {
-    box.innerHTML = '<section class="hm-sec"><div class="hm-head"><h3>小休审批' + hmDot('apply') + '</h3></div>' +
-      '<div class="hm-row"><span class="lbl">未加载</span></div></section>';
+    box.innerHTML = '<div class="mtr-card ops idle">' +
+      '<div class="mtr-top"><span class="mtr-name">小休审批</span><span class="mtr-pill">未加载</span></div>' +
+      '<div class="mtr-val">—</div><div class="mtr-sub">未加载</div></div>';
     return;
   }
-  var cfg = j.cfg || {}, st = j.state || {};
-  var on = !!cfg.enabled;
-  var today = j.today || {};
-  var inWin = j.inWindow;
-  box.innerHTML = '<section class="hm-sec"><div class="hm-head">' +
-    '<h3>小休审批' + hmDot('apply') + '<span class="hint">' +
-    (on ? (inWin ? '运行中' : '已开启 · 当前不在时段') : '已关闭') +
-    ' · ' + esc(applyWindowsText(cfg)) + '</span></h3>' +
-    '<span class="go" onclick="openApply()">明细 ›</span></div>' +
-    '<div class="hm-rows">' +
-    '<div class="hm-row' + (j.pending > 0 && on ? ' warn' : '') + '"><span class="lbl">待审批</span>' +
-    '<span class="val"><b>' + (j.pending || 0) + '</b> 单<em>当前时段 ' + esc(j.period || '—') + '</em></span></div>' +
-    '<div class="hm-row"><span class="lbl">今日处理</span><span class="val">拒绝 ' +
-    (today.reject || 0) + ' · 放过 ' + (today.leave || 0) +
-    (today.fail ? ' · 失败 ' + today.fail : '') + '</span></div>' +
-    /* ★ 2026-12-10：按钮全搬进明细弹窗了。
-       首页是【看板】，只回答"现在什么状态"，不该出现开关 ——
-       手指滑屏时很容易误触把自动审批关掉。 */
-    '</div></section>';
+  var cfg = j.cfg || {}, on = !!cfg.enabled, today = j.today || {};
+  var pending = j.pending || 0;
+  var cls = on ? (pending > 0 ? 'warn' : 'ok') : 'idle';
+  var pill = on ? (pending > 0 ? ('待审批 ' + pending) : '运行中') : '已关闭';
+  box.innerHTML = '<div class="mtr-card ops ' + cls + '">' +
+    '<div class="mtr-top"><span class="mtr-name">小休审批</span>' +
+      '<span class="mtr-pill">' + pill + '</span></div>' +
+    '<div class="mtr-val">' + pending + '<span class="mtr-unit">单待审批</span></div>' +
+    '<div class="mtr-sub">今日 拒绝 ' + (today.reject || 0) + ' · 放过 ' + (today.leave || 0) +
+      (today.fail ? ' · 失败 ' + today.fail : '') + '</div>' +
+    '<div class="mtr-ft"><span>' + (on ? (j.inWindow ? '运行中' : '已开启 · 不在时段') : '已关闭') + '</span>' +
+      '<span class="lnk" onclick="openApply()">明细 ›</span></div></div>';
 }
 
 function applyToggle(on) {
@@ -6390,6 +6339,62 @@ function dashPick(m) {
   renderDashMain();
 }
 
+/* ═══ 首页 · 结果指标卡片（2026-12-18 风格改版）
+   参考「指标监控」页面：分组标题（色条 + 数量）+ 一格一指标的干净卡片，
+   每张卡 = 状态胶囊 + 指标名 + 大数值(带单位) + 目标/昨日小注 + 迷你曲线。
+   点任一卡片 → 下方趋势曲线切换为该指标（dashPick）。 */
+function mtrSpark(m, t, y) {
+  var d = DASH.data;
+  if (!d || !d.today) return '';
+  var S = dashSeries(d, m, t, y);
+  var closed = Math.max(2, Math.min(24, d.closed || 24));
+  var arr = [];
+  for (var i = 0; i < closed; i++) arr.push(S.today[i] == null ? null : S.today[i]);
+  var vals = arr.filter(function (v) { return v != null; });
+  if (vals.length < 2) return '';
+  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+  if (hi - lo < 1e-9) { hi = lo + 1; lo = lo - 1; }
+  var W = 100, H = 22, P = 2, pts = [];
+  for (var j = 0; j < arr.length; j++) {
+    if (arr[j] == null) continue;
+    var x = P + (W - 2 * P) * (j / Math.max(1, closed - 1));
+    var yy = P + (H - 2 * P) * (1 - (arr[j] - lo) / (hi - lo));
+    pts.push(x.toFixed(1) + ',' + yy.toFixed(1));
+  }
+  if (pts.length < 2) return '';
+  return '<svg class="mtr-spark" viewBox="0 0 ' + W + ' ' + H +
+    '" preserveAspectRatio="none"><polyline points="' + pts.join(' ') + '"/></svg>';
+}
+
+/* 昨日同期值（取 intraday 的 yday 曲线最后一个有值的点） */
+function mtrYday(m, t, y) {
+  var d = DASH.data;
+  if (!d || !d.today) return null;
+  var S = dashSeries(d, m, t, y);
+  var arr = S.yday || [];
+  var i = Math.max(0, Math.min(24, d.closed || 24) - 1);
+  for (; i >= 0; i--) if (arr[i] != null) return arr[i];
+  return null;
+}
+
+function mtrPc(v) { return (v == null || !isFinite(v)) ? null : v * 100; }
+
+function mtrRateCard(m, name, cur, tgtv, higher, tol, t, y) {
+  var L = dashLight(cur, tgtv, higher, tol);
+  var cls = L[0] === 'ok' ? 'ok' : (L[0] === 'warn' ? 'warn' : (L[0] === 'bad' ? 'bad' : 'idle'));
+  var pl = L[0] === 'ok' ? '达标' : (L[0] === 'warn' ? '关注' : (L[0] === 'bad' ? '超限' : '待数据'));
+  var yd = mtrYday(m, t, y);
+  var isEff = (m === 'eff');
+  return {
+    m: m, name: name, cls: cls, pill: pl,
+    val: cur == null ? '—' : Number(cur).toFixed(1),
+    unit: isEff ? '单/人' : '%',
+    sub: '目标 ' + (higher ? '≥' : '≤') + ' ' + tgtv + (isEff ? '' : '%') +
+      (yd == null ? '' : ' · 昨日 ' + (isEff ? Number(yd).toFixed(1) : yd.toFixed(1) + '%')),
+    spark: mtrSpark(m, t, y)
+  };
+}
+
 function renderDashMain(j) {
   var host = $('dashMain');
   if (!host) return;
@@ -6400,56 +6405,61 @@ function renderDashMain(j) {
   var orders = now.today || (t.orders || 0);
   var base = tgt.orders ? tgt.orders : (now.avg7 || 0);
   var baseTag = tgt.orders ? '目标' : '近' + ((d && d.avgDays) || 7) + '日同时段';
-  var prog = base ? Math.min(100, orders * 100 / base) : 0;
+  var progRaw = base ? orders * 100 / base : null;
   var gap = base ? (orders - base) : null;
-
   var eff = (t.orders && t.riders) ? t.orders / t.riders : null;
-  /* ⚠ metrics 接口的 t8/likt/dissat 是 0~1 的小数，目标值存的是百分数，
-     这里必须 ×100 再比，否则「99.9% vs 目标 99.5」会被判成未达标（2026-12-10 实测）。 */
-  function _pc(v) { return (v == null || !isFinite(v)) ? null : v * 100; }
-  var rows = [
-    ['准时率', _pc(t.t8), tgt.t8, true, 1, pct(t.t8, 1), 't8'],
-    ['妥投率', _pc(t.likt), tgt.likt, true, 0.3, pct(t.likt, 1), 'likt'],
-    ['不满率', _pc(t.dissat), tgt.dissat, false, 0.5, pct(t.dissat, 2), 'dissat'],
-    ['人效', eff, tgt.eff, true, 2, eff == null ? '—' : eff.toFixed(1), 'eff']
-  ];
-  var lights = '';
-  rows.forEach(function (r) {
-    var L = dashLight(r[1], r[2], r[3], r[4]);
-    /* ★ 点一下这格 → 上面那张图切成这个指标，并对比昨日同期 */
-    lights += '<div class="dash-k' + (DASH.metric === r[6] ? ' on' : '') +
-      '" onclick="dashPick(\'' + r[6] + '\')">' +
-      '<div class="dk-h">' + r[0] + '<i class="dk-dot ' + L[0] + '"></i></div>' +
-      '<div class="dk-v">' + r[5] + '</div>' +
-      '<div class="dk-t">目标 ' + (r[3] ? '≥' : '≤') + r[2] + (r[0] === '人效' ? '' : '%') + '</div>' +
-      '</div>';
+
+  var cards = [];
+  /* ① 今日单量：达成度判定（≥100% 达标 / ≥90% 关注 / 否则超限） */
+  var stB = 'idle', plB = '待数据';
+  if (base) {
+    if (gap >= 0) { stB = 'ok'; plB = '已达成'; }
+    else if (progRaw >= 90) { stB = 'warn'; plB = '差一点'; }
+    else { stB = 'bad'; plB = '落后'; }
+  }
+  cards.push({
+    m: 'orders', name: '今日单量', cls: stB, pill: plB,
+    val: fmtNumShort(orders), unit: '单',
+    sub: baseTag + ' ' + fmtNumShort(base) +
+      (gap == null ? '' : ' · ' + (gap >= 0 ? '超 ' : '差 ') + fmtNumShort(Math.abs(gap))),
+    spark: mtrSpark('orders', t, y)
+  });
+  cards.push(mtrRateCard('t8', '准时率', mtrPc(t.t8), tgt.t8, true, 1, t, y));
+  cards.push(mtrRateCard('likt', '妥投率', mtrPc(t.likt), tgt.likt, true, 0.3, t, y));
+  cards.push(mtrRateCard('dissat', '不满率', mtrPc(t.dissat), tgt.dissat, false, 0.5, t, y));
+  cards.push(mtrRateCard('eff', '人效', eff, tgt.eff, true, 2, t, y));
+  cards.push({
+    m: '', name: '单均复合时长', cls: 'idle', pill: '参考',
+    val: t.duration != null ? Number(t.duration).toFixed(0) : '—', unit: '秒',
+    sub: y.duration != null ? ('昨日 ' + Number(y.duration).toFixed(0) + ' 秒') : '无昨日数据',
+    spark: ''
   });
 
-  var yv = (y && y.orders) || 0;
-  var cmp = '';
-  if (d && d.now) {
-    var g = d.now.gap;
-    cmp = '<span class="dash-cmp ' + (g >= 0 ? 'up' : 'down') + '">' +
-      (g >= 0 ? '↑ 领先昨日 ' : '↓ 落后昨日 ') + fmtNumShort(Math.abs(g)) + ' 单</span>';
-  }
+  var html = '';
+  cards.forEach(function (c) {
+    var pick = c.m ? ' onclick="dashPick(\'' + c.m + '\')" style="cursor:pointer"' : '';
+    html += '<div class="mtr-card ' + c.cls + '"' + pick + '>' +
+      '<div class="mtr-top"><span class="mtr-name">' + c.name + '</span>' +
+        '<span class="mtr-pill">' + c.pill + '</span></div>' +
+      '<div class="mtr-val">' + c.val + '<span class="mtr-unit">' + c.unit + '</span></div>' +
+      '<div class="mtr-sub">' + esc(c.sub) + '</div>' +
+      c.spark + '</div>';
+  });
 
-  host.innerHTML = '<section class="hm-sec dash-main">' +
-    '<div class="hm-head"><h3>今日达成' + hmDot('waybill') +
-    '<span class="hint">' + esc((d && d.date) || (j && j.today) || '') + ' 截至 ' + hhmmNow() + '</span></h3>' +
-    '<span class="go" onclick="openDashTgt()">目标 ⚙</span></div>' +
-    '<div class="dash-top">' +
-    '<div class="dash-num" onclick="setView(\'ops\');window.scrollTo(0,0)" style="cursor:pointer">' + fmtNumShort(orders) + cmp + '</div>' +
-    '<div class="dash-bar"><i style="width:' + prog.toFixed(1) + '%"></i></div>' +
-    '<div class="dash-barlbl"><span>' + baseTag + ' ' + fmtNumShort(base) + '</span>' +
-    '<span>达成 <b class="' + (gap >= 0 ? 'ok' : (prog >= 90 ? 'warn' : 'bad')) + '">' +
-    prog.toFixed(0) + '%</b>' + (gap == null ? '' :
-      '（' + (gap >= 0 ? '超 ' : '差 ') + fmtNumShort(Math.abs(gap)) + '）') + '</span></div>' +
-    dashCurve(d, DASH.metric, t, y) +
+  var mNow = DASH_M[DASH.metric] ? DASH.metric : 'orders';
+  host.innerHTML = '<section class="mtr-sec">' +
+    '<div class="mtr-hd"><i class="bar res"></i><b>结果指标</b>' +
+      '<span class="cnt">' + cards.length + '</span>' +
+      '<span class="sp">' + esc((d && d.date) || (j && j.today) || '') +
+        ' 截至 ' + hhmmNow() + '</span>' +
+      '<span class="lnk" onclick="openDashTgt()">目标 ⚙</span></div>' +
+    '<div class="mtr-grid">' + html + '</div>' +
+    '<div class="mtr-trend">' +
+      '<div class="mtr-trend-h"><b>今日趋势 · ' + DASH_M[mNow].n + '</b>' +
+        '<span class="hint">点上面任一指标卡可切换</span></div>' +
+      dashCurve(d, mNow, t, y) +
     '</div>' +
-    '<div class="dash-ks">' + lights + '</div>' +
-    '<div class="dash-tip">点上面任一指标，曲线切成该指标的今日 / 昨日同期 / 近' +
-      ((d && d.avgDays) || 7) + '日均对比</div>' +
-    '<div class="dash-foot">单均复合 ' +
+    '<div class="mtr-foot">单均复合 ' +
       (t.duration != null ? Number(t.duration).toFixed(0) + 's' : '—') +
       ' · 平台完单 ' + fmtNumShort(t.ordersPlat) +
       ' · 在册骑手 ' + fmtNumShort(t.riders) +
@@ -6515,14 +6525,14 @@ function renderHome(j) {
   /* ★ 2026-12-11（用户「实时超时只要显示汇总然后合并到今日运营状态」）：
      预警从独立卡片变成这张卡的第一段 —— 它是最紧急的，放最上面。
      明细收进点分类后的弹窗。 */
-  h += '<section class="hm-sec dash-merged">' +
-    '<div class="hm-head"><h3>今日运营状态' +
-    '<span class="hint">实时预警 · 出勤 · 值班 · 小休审批</span></h3></div>' +
-    '<div id="hmAlerts" class="dash-sub"></div>' +
-    '<div id="attSec" class="dash-sub"></div>' +
-    '<div id="dutySec" class="dash-sub"></div>' +
-    '<div id="applySec" class="dash-sub"></div>' +
-    '</section>';
+  h += '<section class="mtr-sec" id="opsStateCard">' +
+    '<div class="mtr-hd"><i class="bar ops"></i><b>运营状态</b>' +
+    '<span class="cnt">4</span>' +
+    '<span class="sp">实时预警 · 出勤 · 值班 · 小休审批</span></div>' +
+    '<div class="mtr-grid">' +
+    '<div id="hmAlerts"></div><div id="attSec"></div>' +
+    '<div id="dutySec"></div><div id="applySec"></div>' +
+    '</div></section>';
 
   /* ① 今日 + 昨日 合并成一张卡
      ★ 2026-12-06（用户「我是要这两个合并显示呀。只保留第一张卡片就好」）：
