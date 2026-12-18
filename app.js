@@ -6197,6 +6197,7 @@ function loadIntraday(force) {
     if (!j || !j.ok) return;
     DASH.data = j;
     DASH.lastMs = Date.now() - t0;
+    NEWDELTA = {};
     renderDashMain();
   }).catch(function () { DASH.loading = false; });
 }
@@ -6213,7 +6214,9 @@ var DASH_M = {
   t8:     { n: '准时率', unit: '%',     dp: 1, rate: 1 },
   likt:   { n: '妥投率', unit: '%',     dp: 1, rate: 1 },
   dissat: { n: '不满率', unit: '%',     dp: 2, rate: 1, lower: 1 },
-  eff:    { n: '人效',   unit: '单/人', dp: 1 }
+  eff:    { n: '人效',   unit: '单/人', dp: 1 },
+  /* ★ 2026-12-18（用户「单均复合时长不是也可以做趋势图么」） */
+  dur:    { n: '单均复合', unit: '秒',   dp: 1, sec: 1 }
 };
 
 /* 累计完单 ÷ 骑手数 → 人效曲线（骑手数没有分时，用当日值平摊） */
@@ -6238,8 +6241,8 @@ function dashSeries(d, m, t, y) {
   }
   var s = (d.series || {})[m] || {};
   ['today', 'yday', 'avg7'].forEach(function (k) {
-    /* 接口给的是 0~1 的小数，图上按百分数画 */
-    out[k] = (s[k] || []).map(function (v) { return v == null ? null : v * 100; });
+    /* 接口给的是 0~1 的小数，图上按百分数画；dur 本身就是秒，不缩放 */
+    out[k] = (s[k] || []).map(function (v) { return v == null ? null : (m === 'dur' ? v : v * 100); });
   });
   return out;
 }
@@ -6248,6 +6251,7 @@ function dashFmt(m, v) {
   var M = DASH_M[m] || DASH_M.orders;
   if (v == null || !isFinite(v)) return '—';
   if (m === 'orders') return num(v);
+  if (m === 'dur') return v.toFixed(M.dp) + ' 秒';
   return v.toFixed(M.dp) + (M.rate ? '%' : '');
 }
 
@@ -6269,7 +6273,7 @@ function dashCurve(d, m, t, y) {
   var vmax = Math.max.apply(null, vals);
   var vmin = Math.min.apply(null, vals);
   var lo = 0, hi = vmax * 1.12;
-  if (M.rate || m === 'eff') {
+  if (M.rate || m === 'eff' || m === 'dur') {
     /* 比率类曲线离 0 很远，从 0 起画会变成一条直线 —— 按实测区间放大 */
     var pad = (vmax - vmin) * 0.18 || Math.max(0.05, vmax * 0.02);
     lo = Math.max(0, vmin - pad);
@@ -6310,10 +6314,13 @@ function dashCurve(d, m, t, y) {
     var better = M.lower ? gap < 0 : gap > 0;
     var w0 = Math.abs(gap);
     var gw = (m === 'orders') ? (num(w0) + ' 单')
-      : (w0.toFixed(M.dp) + (M.rate ? 'pp' : M.unit));
-    gapT = '<span class="dash-cmp ' + (better ? 'up' : 'down') + '">' +
-      (M.lower ? (gap <= 0 ? '↓ 低于昨日 ' : '↑ 高于昨日 ')
-               : (gap >= 0 ? '↑ 领先昨日 ' : '↓ 落后昨日 ')) + gw + '</span>';
+      : (m === 'dur' ? (w0.toFixed(1) + ' 秒')
+      : (w0.toFixed(M.dp) + (M.rate ? 'pp' : M.unit)));
+    var gword = (m === 'dur')
+      ? (gap <= 0 ? '↓ 快于昨日 ' : '↑ 慢于昨日 ')
+      : (M.lower ? (gap <= 0 ? '↓ 低于昨日 ' : '↑ 高于昨日 ')
+                 : (gap >= 0 ? '↑ 领先昨日 ' : '↓ 落后昨日 '));
+    gapT = '<span class="dash-cmp ' + (better ? 'up' : 'down') + '">' + gword + gw + '</span>';
   }
   var reset = (m === 'orders') ? '' :
     '<span class="dash-reset" onclick="dashPick(\'orders\')">看单量 ↺</span>';
@@ -6428,18 +6435,25 @@ function renderDashMain(j) {
   cards.push(mtrRateCard('likt', '妥投率', mtrPc(t.likt), tgt.likt, true, 0.3, t, y));
   cards.push(mtrRateCard('dissat', '不满率', mtrPc(t.dissat), tgt.dissat, false, 0.5, t, y));
   cards.push(mtrRateCard('eff', '人效', eff, tgt.eff, true, 2, t, y));
+  var durYd = mtrYday('dur', t, y);
   cards.push({
-    m: '', name: '单均复合时长', cls: 'idle', pill: '参考',
+    m: 'dur', name: '单均复合时长', cls: 'idle', pill: '参考',
     val: t.duration != null ? Number(t.duration).toFixed(0) : '—', unit: '秒',
-    sub: y.duration != null ? ('昨日 ' + Number(y.duration).toFixed(0) + ' 秒') : '无昨日数据',
-    spark: ''
+    sub: (durYd != null ? ('昨日同期 ' + durYd.toFixed(1) + ' 秒')
+       : (y.duration != null ? ('昨日 ' + Number(y.duration).toFixed(0) + ' 秒') : '无昨日数据')),
+    spark: mtrSpark('dur', t, y)
   });
 
   var html = '';
   cards.forEach(function (c) {
     var pick = c.m ? ' onclick="dashPick(\'' + c.m + '\')" style="cursor:pointer"' : '';
-    html += '<div class="mtr-card ' + c.cls + '"' + pick + '>' +
-      '<div class="mtr-top"><span class="mtr-name">' + c.name + '</span>' +
+    var chg = '';
+    if (c.m && NEWDELTA && NEWDELTA[c.m] != null && NEWDELTA[c.m] !== 0) {
+      var dv = NEWDELTA[c.m];
+      chg = '<span class="mtr-chg">' + (dv > 0 ? '↑' : '↓') + mtrDeltaTxt(c.m, Math.abs(dv)) + '</span>';
+    }
+    html += '<div class="mtr-card ' + c.cls + '" data-m="' + (c.m || '') + '"' + pick + '>' +
+      '<div class="mtr-top"><span class="mtr-name">' + c.name + '</span>' + chg +
         '<span class="mtr-pill">' + c.pill + '</span></div>' +
       '<div class="mtr-val">' + c.val + '<span class="mtr-unit">' + c.unit + '</span></div>' +
       '<div class="mtr-sub">' + esc(c.sub) + '</div>' +
@@ -6465,11 +6479,175 @@ function renderDashMain(j) {
       ' · 在册骑手 ' + fmtNumShort(t.riders) +
       (DASH.lastMs ? ' · ' + DASH.lastMs + 'ms' : '') + '</div>' +
     '</section>';
+  mtrBindLongPress();
+}
+
+/* ═══ 2026-12-18（用户「有变标注下数据呀」）：
+   后台同步完只亮蓝色「立即更新」按钮时，顺手悄悄拉一次最新数据，
+   跟当前正在看的数值对比，把【变了多少】标在对应卡片上（↑128 / ↓0.3%）。
+   点「立即更新」真正刷新后清除。 */
+var NEWDELTA = {};
+
+/* 按卡片口径取 6 个指标的当前值（与 renderDashMain 用同一套字段） */
+function mtrVals(dj, hj) {
+  var t = (hj && hj.q_today) || {};
+  var d = dj || {};
+  var o = {};
+  o.orders = (d.now && d.now.today != null) ? d.now.today
+             : (t.orders != null ? t.orders : null);
+  o.t8 = (t.t8 != null && isFinite(t.t8)) ? t.t8 * 100 : null;
+  o.likt = (t.likt != null && isFinite(t.likt)) ? t.likt * 100 : null;
+  o.dissat = (t.dissat != null && isFinite(t.dissat)) ? t.dissat * 100 : null;
+  o.eff = (t.orders && t.riders) ? Math.round(t.orders / t.riders * 100) / 100 : null;
+  o.dur = (t.duration != null && isFinite(t.duration)) ? Number(t.duration) : null;
+  return o;
+}
+
+function mtrDeltaTxt(m, v) {
+  if (m === 'orders') return ' ' + num(Math.round(v));
+  if (m === 't8' || m === 'likt' || m === 'dissat') return ' ' + v.toFixed(1) + 'pp';
+  if (m === 'eff') return ' ' + v.toFixed(1);
+  if (m === 'dur') return ' ' + v.toFixed(1) + ' 秒';
+  return ' ' + v.toFixed(1);
+}
+
+function peekNewDelta() {
+  if (!DASH.data) return;
+  Promise.all([
+    api('/api/intraday?force=1&acct=' + q(ACCT)),
+    api('/api/home?acct=' + q(ACCT), { timeout: 25000 })
+  ]).then(function (r) {
+    var j = r[0], h = r[1];
+    if (!j || !j.ok || !h || !h.ok) return;
+    var cur = mtrVals(DASH.data, HOME.data);
+    var nxt = mtrVals(j, h);
+    var out = {}, any = false;
+    ['orders', 't8', 'likt', 'dissat', 'eff', 'dur'].forEach(function (m) {
+      if (cur[m] == null || nxt[m] == null) return;
+      var dv = nxt[m] - cur[m];
+      /* 抖动阈值：比率 0.05pp 以内不算变 */
+      var eps = (m === 'orders') ? 0.5 : (m === 'eff' ? 0.05 : (m === 'dur' ? 0.5 : 0.05));
+      if (Math.abs(dv) <= eps) return;
+      out[m] = dv; any = true;
+    });
+    NEWDELTA = out;
+    if (any) renderDashMain();
+  }).catch(function () { /* 悄悄失败，不影响按钮 */ });
 }
 
 function hhmmNow() {
   var d0 = new Date();
   return ('0' + d0.getHours()).slice(-2) + ':' + ('0' + d0.getMinutes()).slice(-2);
+}
+
+/* ═══ 2026-12-18（用户「这些数据卡片可以做长按1秒弹窗显示各个商圈片的数据」）═══
+   长按任一指标卡 ~0.9 秒 → 弹窗列出该指标【各商圈片】今日值 + 昨日同期对比。
+   数据来自 /api/district_today（纯本地 SQL，一条 GROUP BY）。 */
+var MTR_LP = { t: null, el: null, fired: false };
+
+function mtrLpStart(el, m) {
+  MTR_LP.fired = false;
+  MTR_LP.el = el;
+  if (MTR_LP.t) clearTimeout(MTR_LP.t);
+  MTR_LP.t = setTimeout(function () {
+    MTR_LP.t = null;
+    MTR_LP.fired = true;
+    try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
+    openDistrictSheet(m);
+  }, 900);
+}
+function mtrLpCancel() {
+  if (MTR_LP.t) { clearTimeout(MTR_LP.t); MTR_LP.t = null; }
+}
+function mtrLpEnd(e) {
+  mtrLpCancel();
+  if (MTR_LP.fired) {
+    MTR_LP.fired = false;
+    if (e && e.preventDefault) e.preventDefault();
+    if (e && e.stopPropagation) e.stopPropagation();
+  }
+}
+function mtrLpClick(e) {
+  if (MTR_LP.fired) {
+    MTR_LP.fired = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}
+function mtrBindLongPress() {
+  var host = $('dashMain');
+  if (!host) return;
+  var cards = host.querySelectorAll('.mtr-card[data-m]');
+  for (var i = 0; i < cards.length; i++) (function (el) {
+    var m = el.getAttribute('data-m');
+    if (!m || !DASH_M[m]) return;
+    el.addEventListener('touchstart', function () { mtrLpStart(el, m); }, { passive: true });
+    el.addEventListener('touchmove', mtrLpCancel, { passive: true });
+    el.addEventListener('touchend', mtrLpEnd);
+    el.addEventListener('touchcancel', mtrLpCancel);
+    el.addEventListener('mousedown', function () { mtrLpStart(el, m); });
+    el.addEventListener('mouseup', mtrLpCancel);
+    el.addEventListener('mouseleave', mtrLpCancel);
+    el.addEventListener('click', mtrLpClick, true);
+  })(cards[i]);
+}
+
+function distVal(m, x) {
+  if (!x) return '—';
+  if (m === 'orders') return num(x.orders);
+  if (m === 't8' || m === 'likt') return x[m] == null ? '—' : Number(x[m]).toFixed(1) + '%';
+  if (m === 'dissat') return x.dissat == null ? '—' : Number(x.dissat).toFixed(2) + '%';
+  if (m === 'eff') return x.eff == null ? '—' : Number(x.eff).toFixed(1);
+  if (m === 'dur') return x.dur == null ? '—' : Number(x.dur).toFixed(1) + ' 秒';
+  return '—';
+}
+
+function distDelta(m, x, y) {
+  if (!x || !y) return '';
+  var a = x[m], b = y[m];
+  if (a == null || b == null) return '';
+  var dv = a - b;
+  if (Math.abs(dv) < 1e-6) return '<span class="ds-same">持平</span>';
+  /* 时长/不满率越低越好；其余越高越好 */
+  var good = (m === 'dur' || m === 'dissat') ? (dv < 0) : (dv > 0);
+  var txt = mtrDeltaTxt(m, Math.abs(dv)).trim();
+  return '<span class="' + (good ? 'ds-up' : 'ds-down') + '">' + (dv > 0 ? '↑' : '↓') + txt + '</span>';
+}
+
+function distTableHtml(m, j) {
+  var M = DASH_M[m] || {};
+  var rows = (j && j.districts) || [];
+  if (!rows.length) return '<div class="am-empty">今天还没有商圈片数据</div>';
+  var h = '<div class="ds-tip">' + esc((j.date || '') + ' 截至 ' + (j.at || '') +
+    ' · 共 ' + rows.length + ' 个商圈片 · 与昨日同期对比') + '</div>' +
+    '<div class="ds-wrap"><table class="ds-tbl"><thead><tr>' +
+    '<th>商圈片</th><th class="r">今日</th><th class="r">昨日同期</th><th class="r">差值</th>' +
+    '</tr></thead><tbody>';
+  rows.forEach(function (x) {
+    var y = x.y || {};
+    h += '<tr><td class="nm">' + esc(x.name || x.id) + '</td>' +
+      '<td class="r v">' + distVal(m, x) + '</td>' +
+      '<td class="r d">' + distVal(m, y) + '</td>' +
+      '<td class="r">' + distDelta(m, x, y) + '</td></tr>';
+  });
+  h += '</tbody></table></div>';
+  if (m === 'eff') h += '<div class="ds-foot">人效 = 该商圈片完单 ÷ 该片出勤（有完单的骑手数）</div>';
+  return h;
+}
+
+function openDistrictSheet(m) {
+  var M = DASH_M[m] || { n: m };
+  applyModal({ head: esc(M.n + ' · 各商圈片'), body:
+    '<div id="dsBody"><div class="am-empty">正在汇总各商圈片…</div></div>' });
+  api('/api/district_today?acct=' + q(ACCT)).then(function (j) {
+    var box = document.getElementById('dsBody');
+    if (!box) return;
+    if (!j || !j.ok) { box.innerHTML = '<div class="am-empty">加载失败，请稍后再试</div>'; return; }
+    box.innerHTML = distTableHtml(m, j);
+  }).catch(function () {
+    var box = document.getElementById('dsBody');
+    if (box) box.innerHTML = '<div class="am-empty">加载失败，请稍后再试</div>';
+  });
 }
 
 /* 目标值设置弹窗 —— 用户自己的经营目标，只存本地 */
@@ -6968,9 +7146,11 @@ function markNewData() {
   NEWDATA = true;
   var el = $('newDataBtn');
   if (el) el.hidden = false;
+  try { peekNewDelta(); } catch (e) { /* 老版本兜底 */ }
 }
 function clearNewData() {
   NEWDATA = false;
+  NEWDELTA = {};
   var el = $('newDataBtn');
   if (el) el.hidden = true;
 }

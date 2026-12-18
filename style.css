@@ -1719,3 +1719,24 @@ body.view-mng  #homeView, body.view-mng #opsView{display:none}
 .mtr-trend .dash-tip{padding-top:4px}
 .mtr-card .dvr-line{flex-direction:column;align-items:flex-start;gap:1px}
 .mtr-card .dvr-line>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+/* ★ 2026-12-18：卡片【有变】标注（有新数据时悄悄对比，标出变了多少） */
+.mtr-chg{font-size:10px;line-height:16px;padding:0 6px;border-radius:99px;font-weight:700;
+  background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;flex:none;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+/* ★ 2026-12-18：长按指标卡 → 各商圈片弹窗表格 */
+.ds-tip{font-size:11px;color:#64748b;margin:0 0 8px;line-height:1.4}
+.ds-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -2px}
+.ds-tbl{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.ds-tbl th{font-size:11px;font-weight:600;color:#64748b;text-align:left;
+  padding:5px 6px;border-bottom:1px solid #e5e8ee;white-space:nowrap}
+.ds-tbl td{padding:7px 6px;border-bottom:1px solid #f1f5f9;white-space:nowrap}
+.ds-tbl tr:last-child td{border-bottom:0}
+.ds-tbl .r{text-align:right}
+.ds-tbl .nm{color:#0f172a;font-weight:600;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.ds-tbl .v{color:#0f172a;font-weight:650}
+.ds-tbl .d{color:#94a3b8}
+.ds-up{color:#047857;font-weight:600}
+.ds-down{color:#b91c1c;font-weight:600}
+.ds-same{color:#94a3b8}
+.ds-foot{font-size:11px;color:#94a3b8;margin-top:8px}
