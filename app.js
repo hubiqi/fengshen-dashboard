@@ -3230,13 +3230,13 @@ function renderMng() {
       row('⚠', '违规明细', 'openVio()') +
       row('📍', '送达定位偏差', "openDeliver('')") +
     '</div>' +
+    '<div class="mtitle" style="margin:2px 4px 6px">运营工具</div>' +
     '<div class="mcard">' +
-      row('📸', '今日履约质量（T0）', 'openT0()', '实时') +
-      row('🛵', '物资租用记录', 'openRent()') +
-      row('🩺', '健康证待处理', 'openHealth()') +
-      row('🔋', '合规车电审核', 'openVehicle()') +
-      row('👥', '运力规模汇总', 'openCap()') +
-      row('⏰', '提醒开工', 'openRemind()') +
+      row('<i class="oico blue">履</i>', '今日履约质量（T0）', 'openT0()', '实时') +
+      row('<i class="oico amber">租</i>', '物资租用记录', 'openRent()') +
+      row('<i class="oico green">证</i>', '健康证待处理', 'openHealth()') +
+      row('<i class="oico red">车</i>', '合规车电审核', 'openVehicle()') +
+      row('<i class="oico violet">运</i>', '运力规模汇总', 'openCap()') +
     '</div>' +
     '<div class="mcard">' +
       row('🩺', '模块体检', 'hmAll()') +
@@ -10320,41 +10320,95 @@ function finRender() {
 }
 
 /* ══════════════════════════════════════════════════════════════════════
-   ★ 2026-12-19：运营工具（对齐风神插件）
+   ★ 2026-12-19：运营工具（独立整屏页面，非弹窗）
      T0 今日履约质量 / 拍照送达率 / 物资租用 / 健康证 / 合规车电审核 /
-     运力规模汇总 / 提醒开工 —— 都在「管理」tab 里点开弹窗。
+     运力规模汇总 —— 顶部 tab 切换；本地 SWR 缓存秒开，后台静默更新。
    ══════════════════════════════════════════════════════════════════════ */
-var CAP_DATA = null;
-var CAP_TGT = {};
+var TOOLS = {
+  tab: 't0', data: {}, loading: {}, err: {}, at: {},
+  t0limit: 80, rentCat: '', rentMore: false,
+  healthF: '', tgt: {}, tgtLoaded: false,
+  vhId: '', vhData: null, vhErr: '', vhLoading: false
+};
+var TOOLS_TITLES = {t0: '履约质量', rent: '物资租用', health: '健康证', vehicle: '车电审核', cap: '运力规模'};
+var TOOLS_URLS = {
+  t0: '/api/t0', rent: '/api/ops/rent', health: '/api/ops/health',
+  vehicle: '/api/ops/vehicle', cap: '/api/ops/capacity'
+};
 
-function opsOpen(head, html) {
-  applyModal({ head: esc(head),
-    body: '<div id="opsBox" class="ops-box">' + (html || modalSkel(5)) + '</div>' });
+function toolsAcctQ() { return ACCT ? '?acct=' + q(ACCT) : ''; }
+
+function toolsOpen(tab) {
+  tab = tab || 't0';
+  var v = $('toolsView');
+  if (!v) return;
+  v.hidden = false;
+  lockBody();
+  v.scrollTop = 0;
+  TOOLS.tab = tab;
+  TOOLS.vhId = '';
+  toolsHydrate(tab);
+  toolsPaint();
+  if (!TOOLS.data[tab] || Date.now() - (TOOLS.at[tab] || 0) > 30000) toolsLoad(tab, false);
 }
-function opsSet(html) {
-  var b = $('opsBox');
-  if (b) b.innerHTML = html;
+function toolsClose() {
+  var v = $('toolsView');
+  if (v) v.hidden = true;
+  unlockBody();
 }
-function opsTags(arr) {
-  return arr.filter(function (x) { return x && x[1] != null && x[1] !== ''; })
-    .map(function (x) {
-      return '<span class="ops-kpi' + (x[2] ? ' ' + x[2] : '') + '"><em>' + esc(x[0]) +
-        '</em><b>' + x[1] + '</b></span>';
-    }).join('');
+function toolsTab(t) {
+  if (TOOLS.tab === t && !TOOLS.vhId) return;
+  TOOLS.tab = t;
+  TOOLS.vhId = '';
+  var v = $('toolsView');
+  if (v) v.scrollTop = 0;
+  toolsHydrate(t);
+  toolsPaint();
+  if (!TOOLS.data[t] || Date.now() - (TOOLS.at[t] || 0) > 30000) toolsLoad(t, false);
 }
-function opsTbl(heads, rows) {
-  var h = '<div class="ops-scroll"><table class="ds-tbl"><thead><tr>';
-  heads.forEach(function (x) {
-    h += '<th' + (x.r ? ' class="r"' : '') + '>' + esc(x.n || x) + '</th>';
+function toolsReload() {
+  if (TOOLS.vhId) { toolsVehLoad(TOOLS.vhId, true); return; }
+  toolsLoad(TOOLS.tab, true);
+}
+function toolsHydrate(t) {
+  if (TOOLS.data[t]) return;
+  var c = swrGet('tools_' + t);
+  if (c) { TOOLS.data[t] = c.d; TOOLS.at[t] = c.at; }
+}
+function toolsLoad(t, force) {
+  if (TOOLS.loading[t] && !force) return;
+  TOOLS.loading[t] = true;
+  TOOLS.err[t] = '';
+  if (TOOLS.tab === t && !TOOLS.vhId) toolsPaint();
+  var url = TOOLS_URLS[t] + toolsAcctQ();
+  api(url).then(function (j) {
+    TOOLS.loading[t] = false;
+    if (!j || !j.ok) {
+      TOOLS.err[t] = (j && j.error) || '取数失败';
+    } else {
+      TOOLS.data[t] = j;
+      TOOLS.at[t] = Date.now();
+      swrSet('tools_' + t, j);
+    }
+    if (TOOLS.tab === t && !TOOLS.vhId) toolsPaint();
+  }).catch(function (e) {
+    TOOLS.loading[t] = false;
+    TOOLS.err[t] = String((e && e.message) || e);
+    if (TOOLS.tab === t && !TOOLS.vhId) toolsPaint();
   });
-  h += '</tr></thead><tbody>';
-  rows.forEach(function (r) {
-    h += '<tr>' + r.map(function (c) {
-      if (c && c.html != null) return '<td' + (c.r ? ' class="r"' : '') + '>' + c.html + '</td>';
-      return '<td>' + esc(c == null ? '—' : c) + '</td>';
-    }).join('') + '</tr>';
-  });
-  return h + '</tbody></table></div>';
+}
+
+/* ── 通用小组件 ──────────────────────────────────────────────────── */
+function toolsKpi(k, v, u, sub, cls) {
+  return '<div class="tkpi' + (cls ? ' ' + cls : '') + '">' +
+    '<div class="tk-k">' + esc(k) + '</div>' +
+    '<div class="tk-v">' + (v == null || v === '' ? '—' : esc(String(v))) +
+      (u ? '<em>' + esc(u) + '</em>' : '') + '</div>' +
+    (sub ? '<div class="tk-s">' + sub + '</div>' : '') + '</div>';
+}
+function toolsBar(pct, cls) {
+  var w = Math.max(0, Math.min(100, Number(pct) || 0));
+  return '<div class="tbar ' + (cls || '') + '"><i style="width:' + w + '%"></i></div>';
 }
 function opsDelta(cur, prev, dp, suf, lower) {
   if (cur == null || prev == null) return '';
@@ -10364,198 +10418,412 @@ function opsDelta(cur, prev, dp, suf, lower) {
   return ' <i class="ops-vs ' + (good ? 'g' : 'r') + '">' + (d > 0 ? '+' : '') +
     d.toFixed(dp) + (suf || '') + '</i>';
 }
-function _opsDur(v) { return v == null ? '—' : (Number(v).toFixed(1) + ' 秒'); }
-function _opsRate(v) { return v == null ? '—' : (Number(v).toFixed(2) + '%'); }
-
-/* ── 今日履约质量（T0 实时）+ 拍照送达率 ─────────────────────────── */
-function openT0() {
-  opsOpen('今日履约质量（T0 实时）');
-  api('/api/t0' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
-    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>');
-    var t = j.total || {}, y = j.yday || {}, p = j.photo || {};
-    var h = '<div class="ops-sec">数据截至 ' + esc(j.at || '') + '（昨日同一时点对照 ' +
-      (y.orders != null ? esc(y.orders + ' 单') : '—') + '）</div>' +
-      '<div class="ops-kpis">' + opsTags([
-        ['完单', num(t.done) + ' 单' + (y.done != null ? opsDelta(t.done, y.done, 0, ' 单') : '')],
-        ['准时率', _opsRate(t.t8) + (y.t8 != null ? opsDelta(t.t8, y.t8, 2, 'pp') : ''),
-          t.t8 != null && t.t8 < 90 ? 'bad' : (t.t8 != null && t.t8 < 93 ? 'warn' : 'ok')],
-        ['单均复合超时', _opsDur(t.ovt) + (y.ovt != null ? opsDelta(t.ovt, y.ovt, 1, ' 秒', true) : '')],
-        ['投诉', num(t.complaint)], ['差评', num(t.bad)],
-        ['提前点', num(t.early)], ['物流责', num(t.lu)], ['索赔', num(t.claim)],
-        ['在跑骑手', num(t.riders) + ' 人']
-      ]) + '</div>';
-    // 拍照送达率
-    h += '<div class="ops-sec">拍照送达率 · 后台逐单扫描（订单详情 completePhotos）</div>';
-    if (p.scanned) {
-      h += '<div class="ops-kpis">' + opsTags([
-        ['已扫描', num(p.scanned) + ' / ' + num(p.done) + ' 单'],
-        ['拍照率', p.rate == null ? '—' : Number(p.rate).toFixed(1) + '%'],
-        ['有送达照片', num(p.photo) + ' 单', p.rate != null && p.rate < 60 ? 'warn' : ''],
-        ['未拍照', num(p.scanned - p.photo) + ' 单'],
-        ['待扫描', num(p.pending) + ' 单']
-      ]) + '</div>';
-    } else {
-      h += '<div class="ops-note">后台正在扫描（每 ~2.5 秒最多 18 单，页面刷新后数字会递增）…</div>';
-    }
-    // 站点明细
-    var rows = (j.sites || []).map(function (s) {
-      return [s.site, num(s.done), _opsRate(s.t8), _opsDur(s.ovt),
-        num(s.complaint), num(s.bad), num(s.early), num(s.lu), num(s.riders)];
-    });
-    h += '<div class="ops-sec">站点明细</div>' +
-      opsTbl([{ n: '站点' }, { n: '完单', r: 1 }, { n: '准时率', r: 1 }, { n: '复合超时', r: 1 },
-        { n: '投诉', r: 1 }, { n: '差评', r: 1 }, { n: '提前点', r: 1 }, { n: '物流责', r: 1 },
-        { n: '骑手', r: 1 }], rows);
-    if (p.scanned && p.sites && p.sites.length) {
-      h += '<div class="ops-sec">站点拍照率（已扫描部分）</div>' +
-        opsTbl([{ n: '站点' }, { n: '完单', r: 1 }, { n: '已扫', r: 1 }, { n: '拍照', r: 1 },
-          { n: '拍照率', r: 1 }],
-          p.sites.map(function (s) {
-            return [s.site, num(s.done), num(s.scanned), num(s.photo),
-              s.rate == null ? '—' : Number(s.rate).toFixed(1) + '%'];
-          }));
-    }
-    opsSet(h);
-  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
+function toolsF1(v) { return v == null ? '—' : Number(v).toFixed(1); }
+function toolsF2(v) { return v == null ? '—' : Number(v).toFixed(2); }
+function toolsYmd(ms) {
+  if (!ms) return '—';
+  var d = new Date(ms);
+  return ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
 }
-
-/* ── 物资租用记录 ──────────────────────────────────────────────────── */
-function openRent() {
-  opsOpen('物资租用记录');
-  api('/api/ops/rent' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
-    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && (j.error || j.err)) || '取数失败') + '</div>');
-    var now = Date.now(), m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
-    var list = j.list || [];
-    var active = 0, thisMonth = 0;
-    list.forEach(function (r) {
-      if ((r.endMs || 0) >= now) active++;
-      if ((r.startMs || 0) >= m0.getTime()) thisMonth++;
-    });
-    var h = '<div class="ops-kpis">' + opsTags([
-      ['租用记录', num(j.total) + ' 条'], ['本月新增', num(thisMonth) + ' 条'],
-      ['当前生效', num(active) + ' 条'],
-      ['电动车', num((j.byCat || {})['电动车'] || 0) + ' 条'],
-      ['住宿', num((j.byCat || {})['住宿'] || 0) + ' 条']
-    ]) + '</div>' +
-      '<div class="ops-sec">最近 ' + Math.min(200, list.length) + ' 条（共 ' + num(j.total) + ' 条）</div>';
-    h += opsTbl([{ n: '骑手' }, { n: '站点' }, { n: '类型' }, { n: '数量', r: 1 },
-      { n: '开始' }, { n: '结束' }, { n: '状态' }, { n: '登记人' }],
-      list.slice(0, 200).map(function (r) {
-        return [r.knightName + '\n' + r.knightId, r.site, r.category || r.type, num(r.num),
-          ymdOfMs(r.startMs), ymdOfMs(r.endMs),
-          { html: '<span class="ops-st ' + ((r.endMs || 0) >= now ? 'ok' : 'off') + '">' +
-            ((r.endMs || 0) >= now ? '生效中' : '已结束') + '</span>' },
-          r.operator || '—'];
-      }));
-    opsSet(h);
-  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
-}
-function ymdOfMs(ms) {
+function toolsYmd2(ms) {
   if (!ms) return '—';
   var d = new Date(ms);
   return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
 }
-function ymdOfStr(s) {
-  s = String(s || '');
-  if (s.length >= 10 && s[4] === '-') return s.slice(5, 10);
-  return s;
+function toolsLoadingBox(txt) {
+  return '<div class="tools-skel"><div class="sk-l"></div><div class="sk-c"></div>' +
+    '<div class="sk-l"></div><div class="sk-c"></div>' +
+    '<div class="tools-skel-txt">' + esc(txt || '加载中…') + '</div></div>';
+}
+function toolsEmpty(icon, title, desc) {
+  return '<div class="tempty-card"><div class="te-ico">' + esc(icon) + '</div>' +
+    '<div class="te-t">' + esc(title) + '</div>' +
+    (desc ? '<div class="te-d">' + desc + '</div>' : '') + '</div>';
+}
+function toolsSub(title, right) {
+  return '<div class="tsub"><b>' + esc(title) + '</b>' +
+    (right ? '<span>' + right + '</span>' : '') + '</div>';
+}
+function toolsCell(k, v, cls) {
+  return '<div class="tcell' + (cls ? ' ' + cls : '') + '"><em>' + esc(k) + '</em><b>' + v + '</b></div>';
 }
 
-/* ── 健康证待处理 ──────────────────────────────────────────────────── */
-function openHealth() {
-  opsOpen('健康证待处理');
-  api('/api/ops/health' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
-    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>');
-    var c = j.counts || {};
-    var h = '<div class="ops-kpis">' + opsTags([
-      ['待处理', num(j.total) + ' 人', j.total ? 'warn' : 'ok'],
-      ['未上传', num(c['未上传']) + ' 人'], ['即将过期', num(c['即将过期']) + ' 人'],
-      ['已过期', num(c['已过期']) + ' 人']
-    ]) + '</div>' +
-      '<div class="ops-sec">启用中且健康证异常的骑手（来源：蚯蚓/骑手列表 knights_info）</div>';
-    h += opsTbl([{ n: '姓名' }, { n: '站点' }, { n: '手机' }, { n: '状态' }],
-      (j.list || []).map(function (r) {
-        return [r.name, r.teamName, r.mobile, { html: '<span class="ops-st ' + (r.hcCode === 0 ? 'bad' : (r.hcCode === 4 ? 'bad' : 'warn')) + '">' + esc(r.hcLabel) + '</span>' }];
-      }));
-    if (j.err) h += '<div class="ops-note">部分状态拉取失败：' + esc(j.err) + '</div>';
-    opsSet(h);
-  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
+/* ── 总绘制 ──────────────────────────────────────────────────────── */
+function toolsPaint() {
+  var t = TOOLS.tab, j = TOOLS.data[t];
+  var tb = $('toolsBody');
+  if (!tb) return;
+  var title = $('toolsTitle');
+  if (title) title.textContent = TOOLS.vhId ? '车电审核详情' : (TOOLS_TITLES[t] || '运营工具');
+  Array.prototype.forEach.call(document.querySelectorAll('#toolsTabs button'), function (b) {
+    b.className = b.getAttribute('data-t') === t ? 'on' : '';
+  });
+  var tabs = $('toolsTabs');
+  if (tabs) tabs.style.display = TOOLS.vhId ? 'none' : '';
+  if (TOOLS.vhId) {
+    tb.innerHTML = toolsHtmlVehicleDetail();
+    return;
+  }
+  var h = '';
+  if (!j && !TOOLS.err[t]) {
+    tb.innerHTML = toolsLoadingBox('加载中…');
+    return;
+  }
+  if (TOOLS.loading[t] && j) h += '<div class="tools-sync">正在同步最新数据…</div>';
+  if (TOOLS.err[t]) h += '<div class="tools-error">' + esc(TOOLS.err[t]) + '</div>';
+  if (!j) {
+    tb.innerHTML = h + toolsEmpty('⚠', '取数失败', esc(TOOLS.err[t] || '请稍后重试'));
+    return;
+  }
+  var at = TOOLS.at[t] ? new Date(TOOLS.at[t]) : null;
+  var stamp = at ? ('更新于 ' + ('0' + at.getHours()).slice(-2) + ':' + ('0' + at.getMinutes()).slice(-2)) : '';
+  if (t === 't0') h += toolsHtmlT0(j, stamp);
+  else if (t === 'rent') h += toolsHtmlRent(j, stamp);
+  else if (t === 'health') h += toolsHtmlHealth(j, stamp);
+  else if (t === 'vehicle') h += TOOLS.vhId ? toolsHtmlVehicleDetail() : toolsHtmlVehicle(j, stamp);
+  else if (t === 'cap') h += toolsHtmlCap(j, stamp);
+  tb.innerHTML = h;
+  toolsBindUi();
 }
-
-/* ── 合规车电审核 ──────────────────────────────────────────────────── */
-function openVehicle() {
-  opsOpen('合规车电审核');
-  api('/api/ops/vehicle' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
-    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>');
-    if (j.noPermission) {
-      return opsSet('<div class="ops-note">' + esc(j.note || '当前账号无权限') + '</div>');
-    }
-    var h = '<div class="ops-kpis">' + opsTags([['本月抽查不通过', num(j.total) + ' 条', j.total ? 'bad' : 'ok']]) + '</div>';
-    h += opsTbl([{ n: '骑手' }, { n: '站点' }, { n: '状态' }],
-      (j.list || []).map(function (r) { return [r.knightName, r.site, r.auditStatusText]; }));
-    if (j.note) h += '<div class="ops-note">' + esc(j.note) + '</div>';
-    opsSet(h);
-  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
-}
-
-/* ── 提醒开工 ──────────────────────────────────────────────────────── */
-function openRemind() {
-  opsOpen('提醒开工');
-  api('/api/ops/remind').then(function (j) {
-    opsSet('<div class="ops-note">' + esc((j && j.note) || '暂不可用') + '</div>');
-  }).catch(function () {
-    opsSet('<div class="ops-note">平台提醒开工接口未打通，该功能暂不可用。</div>');
+function toolsBindUi() {
+  Array.prototype.forEach.call(document.querySelectorAll('.tcap-inp'), function (inp) {
+    inp.onchange = function () { toolsCapSet(inp.getAttribute('data-name'), inp.value); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-vh-go]'), function (b) {
+    b.onclick = function () { toolsVehOpen(b.getAttribute('data-vh-go')); };
   });
 }
 
-/* ── 运力规模汇总 ──────────────────────────────────────────────────── */
-function capTgtKey() { return 'fs_cap_tgt_' + (ACCT || '_'); }
-function capTgtLoad() {
-  try { CAP_TGT = JSON.parse(localStorage.getItem(capTgtKey()) || '{}') || {}; }
-  catch (e) { CAP_TGT = {}; }
+/* ── T0 履约质量 ─────────────────────────────────────────────────── */
+function toolsHtmlT0(j, stamp) {
+  var t = j.total || {}, y = j.yday || {}, p = j.photo || {};
+  var h = '';
+  h += '<div class="tkpis">' +
+    toolsKpi('完单', num(t.done), '单',
+      '总单 ' + num(t.orders) + (y.done != null ? ' · 昨日 ' + num(y.done) + opsDelta(t.done, y.done, 0, ' 单') : ''), 'blue') +
+    toolsKpi('准时率', toolsF2(t.t8), '%',
+      (y.t8 != null ? '昨日 ' + toolsF2(y.t8) + '%' + opsDelta(t.t8, y.t8, 2, 'pp') : ''),
+      t.t8 != null && t.t8 < 93 ? 'red' : (t.t8 != null && t.t8 < 96 ? 'amber' : 'green')) +
+    toolsKpi('单均复合超时', toolsF1(t.ovt), '秒',
+      (y.ovt != null ? '昨日 ' + toolsF1(y.ovt) + ' 秒' + opsDelta(t.ovt, y.ovt, 1, ' 秒', true) : '')) +
+    toolsKpi('在跑骑手', num(t.riders), '人', '数据截至 ' + esc(j.at || '')) +
+    '</div>';
+  h += '<div class="tchips"><span>投诉 <b>' + num(t.complaint) + '</b></span>' +
+    '<span>差评 <b>' + num(t.bad) + '</b></span>' +
+    '<span>提前点 <b>' + num(t.early) + '</b></span>' +
+    '<span>物流责 <b>' + num(t.lu) + '</b></span>' +
+    '<span>索赔 <b>' + num(t.claim) + '</b></span>' +
+    (stamp ? '<i>' + esc(stamp) + '</i>' : '') + '</div>';
+
+  h += toolsSub('拍照送达率', '后台逐单扫描订单详情');
+  var rate = p.rate;
+  h += '<div class="tcard tphoto">' +
+    '<div class="tph-top"><div><div class="tk-k">拍照率</div><div class="tk-v">' +
+      (rate == null ? '—' : Number(rate).toFixed(1)) + '<em>%</em></div></div>' +
+    '<div class="tph-nums">' +
+      '<div><em>有拍照</em><b>' + num(p.photo) + '</b></div>' +
+      '<div><em>未拍照</em><b>' + num(p.scanned - p.photo) + '</b></div>' +
+      '<div><em>待扫描</em><b>' + num(p.pending) + '</b></div>' +
+    '</div></div>' +
+    toolsBar(rate || 0, rate != null && rate < 50 ? 'amber' : 'green') +
+    '<div class="tph-foot">已扫描 <b>' + num(p.scanned) + '</b> / 完单 <b>' + num(p.done) + '</b> 单' +
+      (p.complete ? ' · 今日已扫完' : ' · 后台每 2 秒扫 24 单') + '</div></div>';
+
+  var psites = (p.sites || []).filter(function (s) { return s.scanned > 0; });
+  if (psites.length) {
+    psites.sort(function (a, b) { return (a.rate == null ? 999 : a.rate) - (b.rate == null ? 999 : b.rate); });
+    h += '<div class="tlist tlist-pt">' + psites.map(function (s) {
+      return '<div class="trow trow-mini"><div class="tr-main">' +
+        '<div class="tr-name">' + esc(shortArea(s.site)) + '</div>' +
+        '<div class="tr-sub">扫码 ' + num(s.scanned) + ' / ' + num(s.done) + ' · 拍照 ' + num(s.photo) + '</div></div>' +
+        '<div class="tr-rate">' + (s.rate == null ? '—' : Number(s.rate).toFixed(0) + '%') + '</div>' +
+        '<div class="tr-barline">' + toolsBar(s.rate || 0, (s.rate || 0) < 30 ? 'red' : ((s.rate || 0) < 50 ? 'amber' : 'green')) + '</div>' +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  h += toolsSub('站点履约', num((j.sites || []).length) + ' 个站点');
+  if (!(j.sites || []).length) {
+    h += toolsEmpty('—', '今日暂无完单');
+  } else {
+    h += '<div class="tlist">' + (j.sites || []).map(function (s) {
+      return '<div class="tcard tsite">' +
+        '<div class="ts-head"><div class="ts-name">' + esc(shortArea(s.site)) + '</div>' +
+        '<span class="ttag">' + num(s.done) + ' 单</span></div>' +
+        '<div class="ts-grid">' +
+          toolsCell('准时率', toolsF2(s.t8) + '%', s.t8 != null && s.t8 < 93 ? 'red' : '') +
+          toolsCell('复合超时', toolsF1(s.ovt) + ' 秒') +
+          toolsCell('投诉 / 差评', num(s.complaint) + ' / ' + num(s.bad)) +
+          toolsCell('提前点 / 物流责', num(s.early) + ' / ' + num(s.lu)) +
+        '</div>' +
+        '<div class="ts-foot">在跑 ' + num(s.riders) + ' 人' +
+          (num(s.claim) ? ' · 索赔 ' + num(s.claim) + ' 单' : '') +
+          (num(s.orders - s.done) ? ' · 总单 ' + num(s.orders) : '') + '</div>' +
+        '</div>';
+    }).join('') + '</div>';
+  }
+  return h;
 }
-function capTgtSet(name, v) {
+
+/* ── 物资租用 ────────────────────────────────────────────────────── */
+function toolsHtmlRent(j, stamp) {
+  var list = j.list || [];
+  var byCat = j.byCat || {};
+  var cats = Object.keys(byCat);
+  var h = '<div class="tkpis">' +
+    toolsKpi('租用记录', num(j.total), '条', stamp || '', 'blue') +
+    toolsKpi('本月新增', j.thisMonth == null ? '—' : num(j.thisMonth), '条', '按开始日期') +
+    toolsKpi('当前生效', j.activeCount == null ? '—' : num(j.activeCount), '条', '开始≤今天≤结束') +
+    toolsKpi('电动车 / 住宿', num(byCat['电动车'] || 0) + ' / ' + num(byCat['住宿'] || 0), '条', '租用分类') +
+    '</div>';
+  var chips = '<div class="tfilters"><button class="' + (TOOLS.rentCat === '' ? 'on' : '') +
+    '" onclick="toolsRentCat(\'\')">全部 ' + num(j.total) + '</button>';
+  cats.forEach(function (c) {
+    chips += '<button class="' + (TOOLS.rentCat === c ? 'on' : '') +
+      '" onclick="toolsRentCat(\'' + esc(c) + '\')">' + esc(c) + ' ' + num(byCat[c]) + '</button>';
+  });
+  chips += '</div>';
+  h += chips;
+  var rows = TOOLS.rentCat ? list.filter(function (r) { return r.category === TOOLS.rentCat; }) : list;
+  if (!rows.length) return h + toolsEmpty('—', '没有符合条件的租用记录');
+  var shown = TOOLS.rentMore ? rows : rows.slice(0, 60);
+  h += '<div class="tlist">' + shown.map(function (r) {
+    var catCls = r.category === '电动车' ? 'ev' : (r.category === '住宿' ? 'room' : '');
+    return '<div class="trow trow-card">' +
+      '<div class="tr-main"><div class="tr-name">' + esc(r.knightName || '—') +
+        '<span class="ttag cat ' + catCls + '">' + esc(r.category || '其它') + '</span></div>' +
+      '<div class="tr-sub">' + esc(shortArea(r.site || '—')) + ' · 数量 ' + num(r.num) + '</div></div>' +
+      '<div class="tr-right"><div class="tr-date">' + toolsYmd(r.startMs) + ' → ' + toolsYmd(r.endMs) + '</div>' +
+        '<span class="tstate ' + (r.active ? 'on' : 'off') + '">' + (r.active ? '生效中' : '已结束') + '</span></div>' +
+      '</div>';
+  }).join('') + '</div>';
+  if (rows.length > 60) {
+    h += '<button class="tmore" onclick="toolsRentMore()">' +
+      (TOOLS.rentMore ? '收起' : '展开全部 ' + rows.length + ' 条') + '</button>';
+  }
+  if (j.allCount > list.length) {
+    h += '<div class="tnote">当前仅显示最近 ' + list.length + ' 条（共 ' + num(j.allCount) + ' 条）</div>';
+  }
+  return h;
+}
+function toolsRentCat(c) { TOOLS.rentCat = c || ''; TOOLS.rentMore = false; toolsPaint(); }
+function toolsRentMore() { TOOLS.rentMore = !TOOLS.rentMore; toolsPaint(); }
+
+/* ── 健康证 ──────────────────────────────────────────────────────── */
+function toolsHtmlHealth(j, stamp) {
+  var c = j.counts || {};
+  var h = '<div class="tkpis">' +
+    toolsKpi('待处理', num(j.total), '人', stamp || '', j.total ? 'amber' : 'green') +
+    toolsKpi('未上传', num(c['未上传']), '人') +
+    toolsKpi('即将过期', num(c['即将过期']), '人') +
+    toolsKpi('已过期', num(c['已过期']), '人') +
+    '</div>';
+  var ff = TOOLS.healthF;
+  var keys = ['未上传', '已过期', '即将过期'];
+  var chips = '<div class="tfilters"><button class="' + (ff === '' ? 'on' : '') +
+    '" onclick="toolsHealthF(\'\')">全部 ' + num(j.total) + '</button>';
+  keys.forEach(function (k) {
+    chips += '<button class="' + (ff === k ? 'on' : '') + '" onclick="toolsHealthF(\'' + esc(k) +
+      '\')">' + esc(k) + ' ' + num(c[k] || 0) + '</button>';
+  });
+  chips += '</div>';
+  h += chips;
+  var rows = (j.list || []).filter(function (r) { return !ff || r.hcLabel === ff; });
+  if (!rows.length) return h + toolsEmpty('✓', '没有需要处理的健康证');
+  h += '<div class="tlist">' + rows.map(function (r) {
+    var cls = r.hcCode === 0 || r.hcCode === 4 ? 'red' : 'amber';
+    return '<div class="trow trow-card">' +
+      '<div class="tr-main"><div class="tr-name">' + esc(r.name || '—') +
+        '<span class="tstate ' + cls + '">' + esc(r.hcLabel) + '</span></div>' +
+      '<div class="tr-sub">' + esc(shortArea(r.teamName || '')) + '</div></div>' +
+      '<div class="tr-right"><div class="tr-date">' + esc(r.mobile || '') + '</div></div></div>';
+  }).join('') + '</div>';
+  if (j.err) h += '<div class="tnote">部分状态读取失败：' + esc(j.err) + '</div>';
+  h += '<div class="tnote">数据来源：平台启用中骑手健康证状态（未上传 / 即将过期 / 已过期）</div>';
+  return h;
+}
+function toolsHealthF(k) { TOOLS.healthF = k || ''; toolsPaint(); }
+
+/* ── 车电审核 ────────────────────────────────────────────────────── */
+function toolsHtmlVehicle(j, stamp) {
+  if (j.noPermission) {
+    return toolsEmpty('⚡', '当前账号暂无车电审核权限',
+      esc(j.note || '权限开通后重新打开本页即可。') +
+      '<div class="te-link"><a href="' + esc(j.url || 'https://aeolus.ele.me/?targetId=65700#/vehicle-audit?platform=aeolus') +
+      '" target="_blank" rel="noopener">打开平台车电审核 ›</a></div>');
+  }
+  var list = j.list || [];
+  var h = '<div class="tkpis">' +
+    toolsKpi('本月抽查不通过', num(j.total), '条', stamp || '', j.total ? 'red' : 'green') +
+    toolsKpi('授权站点', num(j.teams), '个') +
+    '</div>';
+  if (j.err) h += '<div class="tnote">部分站点读取失败：' + esc(j.err) + '</div>';
+  if (!list.length) return h + toolsEmpty('✓', '本月没有抽查不通过的车电审核');
+  h += '<div class="tlist">' + list.map(function (r) {
+    var sub = [r.knightMobile, r.teamName ? shortArea(r.teamName) : ''].filter(Boolean).join(' · ');
+    return '<button type="button" class="trow trow-btn" data-vh-go="' + esc(r.auditId) + '">' +
+      '<div class="tr-main"><div class="tr-name">' + esc(r.knightName || '—') +
+        '<span class="ttag plate">' + esc(r.plateNumber || '无车牌') + '</span></div>' +
+      '<div class="tr-sub">' + esc(sub || (r.vehicleTypeText || '')) + '</div>' +
+      '<div class="tr-fail">' + esc(r.failureReason || '抽查不通过') + '</div></div>' +
+      '<div class="tr-right"><span class="tstate red">' + esc(r.auditStageName || '不通过') + '</span>' +
+        '<div class="tr-date">' + esc(r.uploadTime ? r.uploadTime.slice(5) : '') + '</div>' +
+        '<div class="tr-go">详情 ›</div></div></button>';
+  }).join('') + '</div>';
+  return h;
+}
+function toolsVehOpen(id) {
+  TOOLS.vhId = String(id || '');
+  TOOLS.vhData = null;
+  TOOLS.vhErr = '';
+  var v = $('toolsView');
+  if (v) v.scrollTop = 0;
+  toolsPaint();
+  toolsVehLoad(TOOLS.vhId, true);
+}
+function toolsVehLoad(id, force) {
+  if (TOOLS.vhLoading && !force) return;
+  TOOLS.vhLoading = true;
+  TOOLS.vhErr = '';
+  toolsPaint();
+  api('/api/ops/vehicle_detail?auditId=' + q(id) + (ACCT ? '&acct=' + q(ACCT) : '')).then(function (j) {
+    if (TOOLS.vhId !== String(id)) return;
+    TOOLS.vhLoading = false;
+    if (!j || !j.ok) TOOLS.vhErr = (j && j.error) || '详情读取失败';
+    else TOOLS.vhData = j;
+    toolsPaint();
+  }).catch(function (e) {
+    if (TOOLS.vhId !== String(id)) return;
+    TOOLS.vhLoading = false;
+    TOOLS.vhErr = String((e && e.message) || e);
+    toolsPaint();
+  });
+}
+function toolsVehBack() {
+  TOOLS.vhId = '';
+  TOOLS.vhData = null;
+  toolsPaint();
+}
+function toolsHtmlVehicleDetail() {
+  var h = '<button type="button" class="tools-inner-back" onclick="toolsVehBack()">‹ 返回车电审核列表</button>';
+  if (TOOLS.vhLoading && !TOOLS.vhData) return h + toolsLoadingBox('正在读取审核详情…');
+  if (TOOLS.vhErr && !TOOLS.vhData) return h + toolsEmpty('⚠', '详情读取失败', esc(TOOLS.vhErr));
+  var d = TOOLS.vhData;
+  if (!d) return h;
+  var resTxt = d.auditResult === 1 ? '通过' : (d.auditResult === 2 ? '不通过' : '—');
+  h += '<div class="tcard tdetail-head"><div class="tdh-top">' +
+    '<div class="tdh-name">' + esc(d.knightName || '—') + '</div>' +
+    '<span class="tstate ' + (d.auditResult === 1 ? 'on' : 'red') + '">' +
+      esc((d.auditStageName || '审核') + ' · ' + resTxt) + '</span></div>' +
+    '<div class="tinfo">' +
+      toolsCell('骑手ID', esc(d.knightId || '—')) +
+      toolsCell('车牌号', esc(d.plateNumber || '—')) +
+      toolsCell('车辆类型', esc(d.vehicleTypeText || '—')) +
+      toolsCell('审核时间', esc(d.auditTimeText || '—')) +
+      toolsCell('上传时间', esc(d.uploadTimeText || '—')) +
+      toolsCell('定位城市', esc(d.cityName || '—')) +
+    '</div></div>';
+  if (d.failureReason) {
+    h += '<div class="tfailbox"><b>不通过原因</b><span>' + esc(d.failureReason) + '</span></div>';
+  }
+  (d.groups || []).forEach(function (g) {
+    h += toolsSub(g.groupName || '车辆信息', '');
+    if (g.fields && g.fields.length) {
+      h += '<div class="tcard tinfo tinfo2">' + g.fields.map(function (it) {
+        var v = it.value === '' || it.value == null ? '—' : String(it.value);
+        return toolsCell(it.title || '—', esc(v));
+      }).join('') + '</div>';
+    }
+    if (g.pics && g.pics.length) {
+      h += '<div class="tphotos">' + g.pics.map(function (p) {
+        return '<figure><a href="' + esc(p.url) + '" target="_blank" rel="noopener">' +
+          '<img src="' + esc(p.url) + '" loading="lazy" alt="' + esc(p.title || '照片') + '"></a>' +
+          '<figcaption>' + esc(p.title || '照片') + '</figcaption></figure>';
+      }).join('') + '</div>';
+    }
+  });
+  if (d.flow && d.flow.length) {
+    var names = {FIRST_AUDIT: '初审', SECOND_AUDIT: '二审', MINGJING_QC: '明镜质检'};
+    h += toolsSub('审核流程', d.flow.length + ' 个环节');
+    h += '<div class="tcard tflow">' + d.flow.map(function (st) {
+      var ok = st.auditResult === 1 ? '通过' : (st.auditResult === 2 ? '不通过' : '—');
+      return '<div class="tfl-row"><div class="tfl-l"><b>' + esc(names[st.stage] || st.stage || '环节') + '</b>' +
+        '<em>' + esc(st.auditTimeText || '—') + (st.operator ? ' · ' + esc(st.operator) : '') + '</em></div>' +
+        '<span class="tstate ' + (st.auditResult === 1 ? 'on' : 'red') + '">' + esc(ok) + '</span>' +
+        (st.failureReason ? '<div class="tfl-fail">' + esc(st.failureReason) + '</div>' : '') +
+        '</div>';
+    }).join('') + '</div>';
+  }
+  h += '<div class="tnote">数据取「物流安全 → 合规车电审核」同一套接口；照片点开可看大图。</div>';
+  return h;
+}
+
+/* ── 运力规模 ────────────────────────────────────────────────────── */
+function toolsTgtLoad() {
+  if (TOOLS.tgtLoaded) return;
+  TOOLS.tgtLoaded = true;
+  try { TOOLS.tgt = JSON.parse(localStorage.getItem('fs_tools_tgt_' + (ACCT || '_')) || '{}') || {}; }
+  catch (e) { TOOLS.tgt = {}; }
+}
+function toolsCapSet(name, v) {
   var n = Number(v);
   if (!isFinite(n) || n < 0) n = 0;
-  if (n) CAP_TGT[name] = n; else delete CAP_TGT[name];
-  try { localStorage.setItem(capTgtKey(), JSON.stringify(CAP_TGT)); } catch (e) {}
-  capPaint();
+  if (n) TOOLS.tgt[name] = Math.round(n); else delete TOOLS.tgt[name];
+  try { localStorage.setItem('fs_tools_tgt_' + (ACCT || '_'), JSON.stringify(TOOLS.tgt)); } catch (e) {}
+  toolsPaint();
 }
-function openCap() {
-  opsOpen('运力规模汇总');
-  capTgtLoad();
-  api('/api/ops/capacity' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
-    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>');
-    CAP_DATA = j;
-    capPaint();
-  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
-}
-function capPaint() {
-  var j = CAP_DATA;
-  if (!j) return;
-  var h = '<div class="ops-sec">' + esc(j.date || '') + ' · 按商圈片（目标可手填，存在本机）</div>';
-  var rows = (j.districts || []).map(function (r) {
-    var tg = Number(CAP_TGT[r.name] || 0);
-    var gap = tg ? (r.active7 - tg) : null;
-    var rate = tg ? (r.active7 * 100 / tg) : null;
-    return [r.name, num(r.active7), num(r.valid5), num(r.today), num(r.entry),
-      num(r.firstRun), num(r.leave),
-      { html: '<input class="ops-inp" type="number" min="0" value="' + (tg || '') +
-        '" placeholder="目标" onchange="capTgtSet(\'' + esc(String(r.name).replace(/'/g, "\\'")) + '\', this.value)">' },
-      { r: 1, html: gap == null ? '—' : (gap >= 0 ? '+<b class="g">' + gap + '</b>' : '<b class="r">' + gap + '</b>') },
-      { r: 1, html: rate == null ? '—' : (rate >= 100 ? '<b class="g">' + rate.toFixed(1) + '%</b>' : '<b class="r">' + rate.toFixed(1) + '%</b>') }];
-  });
+function toolsHtmlCap(j, stamp) {
+  toolsTgtLoad();
   var t = j.total || {};
   var tgSum = 0;
-  (j.districts || []).forEach(function (r) { tgSum += Number(CAP_TGT[r.name] || 0); });
-  rows.push([{ html: '<b>' + esc(t.name || '汇总') + '</b>' }, num(t.active7), num(t.valid5), num(t.today),
-    num(t.entry), num(t.firstRun), num(t.leave),
-    { html: tgSum ? '<b>' + tgSum + '</b>' : '—' },
-    { r: 1, html: tgSum ? ((t.active7 - tgSum) >= 0 ? '+<b class="g">' + (t.active7 - tgSum) + '</b>' : '<b class="r">' + (t.active7 - tgSum) + '</b>') : '—' },
-    { r: 1, html: tgSum ? ((t.active7 * 100 / tgSum).toFixed(1) + '%') : '—' }]);
-  h += opsTbl([{ n: '商圈片 / 地址' }, { n: '在职规模(7天)', r: 1 }, { n: '5天有效出勤', r: 1 },
-    { n: '今日在跑', r: 1 }, { n: '今日入职', r: 1 }, { n: '今日首跑', r: 1 }, { n: '今日离职', r: 1 },
-    { n: '规模目标' }, { n: '缺口', r: 1 }, { n: '达成率', r: 1 }], rows);
-  if (j.note) h += '<div class="ops-note">' + esc(j.note) + '</div>';
-  opsSet(h);
+  (j.districts || []).forEach(function (r) { tgSum += Number(TOOLS.tgt[r.name] || 0); });
+  var h = '<div class="tkpis">' +
+    toolsKpi('在职规模', num(t.active7), '人', '近 7 天有完单' + (stamp ? ' · ' + stamp : ''), 'blue') +
+    toolsKpi('5 天有效出勤', num(t.valid5), '人') +
+    toolsKpi('今日在跑', num(t.today), '人', '入职 ' + num(t.entry) + ' · 离职 ' + num(t.leave)) +
+    toolsKpi('今日首跑', num(t.firstRun), '人', '入职 ' + num(t.entry) + ' 人') +
+    '</div>';
+  if (tgSum) {
+    var gap = num(t.active7) - tgSum;
+    var pct = tgSum ? num(t.active7) * 100 / tgSum : 0;
+    h += '<div class="tcard tgoal-total"><div class="tgt-head"><span>汇总目标</span>' +
+      '<b>' + num(t.active7) + ' / ' + tgSum + ' 人</b></div>' +
+      toolsBar(pct, pct >= 100 ? 'green' : 'amber') +
+      '<div class="tgt-foot">达成率 <b class="' + (pct >= 100 ? 'g' : 'r') + '">' + pct.toFixed(1) + '%</b>' +
+      ' · ' + (gap >= 0 ? '<b class="g">富余 +' + gap + '</b>' : '<b class="r">缺口 ' + (-gap) + '</b>') + '</div></div>';
+  }
+  h += toolsSub('按商圈片', '目标可手填（存在本机）');
+  h += '<div class="tlist">' + (j.districts || []).map(function (r) {
+    var tg = Number(TOOLS.tgt[r.name] || 0);
+    var gap = tg ? r.active7 - tg : null;
+    var rate = tg ? (r.active7 * 100 / tg) : null;
+    return '<div class="tcard tcap">' +
+      '<div class="tc-head"><div class="tc-name">' + esc(shortArea(r.name)) + '</div>' +
+        '<div class="tc-main">' + num(r.active7) + '<em>人在职规模</em></div></div>' +
+      '<div class="tc-grid">' +
+        toolsCell('5天有效', num(r.valid5)) +
+        toolsCell('今日在跑', num(r.today)) +
+        toolsCell('今日入职', num(r.entry)) +
+        toolsCell('今日首跑', num(r.firstRun)) +
+        toolsCell('今日离职', num(r.leave)) +
+      '</div>' +
+      '<div class="tc-goalbar"><label>规模目标</label>' +
+        '<input class="tcap-inp" type="number" inputmode="numeric" min="0" placeholder="填写" data-name="' +
+        esc(r.name) + '" value="' + (tg || '') + '">' +
+        (tg ? '<span class="tgt-res ' + (gap >= 0 ? 'g' : 'r') + '">' + (gap >= 0 ? '达标 +' + gap : '缺 ' + (-gap)) +
+          ' · ' + rate.toFixed(0) + '%</span>' : '<span class="tgt-res dim">未设目标</span>') +
+      '</div>' +
+      (tg ? toolsBar(rate, rate >= 100 ? 'green' : (rate >= 90 ? 'amber' : 'red')) : '') +
+    '</div>';
+  }).join('') + '</div>';
+  h += '<div class="tnote">' + esc(j.note || '') + '</div>';
+  return h;
 }
+
+
+/* ── 管理页入口（打开独立整屏工具页） ──────────────────────────── */
+function openT0() { toolsOpen('t0'); }
+function openRent() { toolsOpen('rent'); }
+function openHealth() { toolsOpen('health'); }
+function openVehicle() { toolsOpen('vehicle'); }
+function openCap() { toolsOpen('cap'); }

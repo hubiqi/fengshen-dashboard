@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>看板</title>
-<link rel="stylesheet" href="style.css?v=beec57905a7c8251">
-<link rel="stylesheet" href="todo.css?v=beec57905a7c8251">
+<link rel="stylesheet" href="style.css?v=7877a9d96143c1f4">
+<link rel="stylesheet" href="todo.css?v=7877a9d96143c1f4">
 <style>
 /* ★ 2026-12-10（用户「功能模块放运营」）：人力资源 / 财务 / 排班 三个入口
    只在运营页露出来 —— 首页是看板，不该出现「去哪操作」。 */
@@ -255,6 +255,24 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
 </main>
 </div>
 
+<!-- ═══ 运营工具（独立整屏视图） ★ 2026-12-19：T0 履约质量 / 物资租用 /
+     健康证 / 车电审核 / 运力规模 —— 独立页面、本地缓存秒开 ═══ -->
+<div id="toolsView" class="tools-view" hidden>
+  <div class="tools-head">
+    <button class="tools-back" type="button" onclick="toolsClose()" aria-label="返回">‹</button>
+    <div class="tools-title" id="toolsTitle">运营工具</div>
+    <button class="tools-refbtn" type="button" id="toolsRefresh" onclick="toolsReload()">刷新</button>
+  </div>
+  <div class="tools-tabs" id="toolsTabs">
+    <button type="button" data-t="t0" onclick="toolsTab('t0')">履约质量</button>
+    <button type="button" data-t="rent" onclick="toolsTab('rent')">物资租用</button>
+    <button type="button" data-t="health" onclick="toolsTab('health')">健康证</button>
+    <button type="button" data-t="vehicle" onclick="toolsTab('vehicle')">车电审核</button>
+    <button type="button" data-t="cap" onclick="toolsTab('cap')">运力规模</button>
+  </div>
+  <div class="tools-body" id="toolsBody"></div>
+</div>
+
 <!-- ═══ 骑手管理（独立整屏视图） ═══
      ★ 做成整屏覆盖而不是第五个 tab：它的数据源（成员管理名册 + Quark 招聘报表）
        跟考核运单完全无关，塞进 level tab 会让「整商/商圈片/站点/骑手」的语义串味。
@@ -475,8 +493,8 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=beec57905a7c8251"></script>
-<script src="export_img.js?v=beec57905a7c8251"></script>
-<script src="app.js?v=beec57905a7c8251"></script>
+<script src="html2canvas.min.js?v=7877a9d96143c1f4"></script>
+<script src="export_img.js?v=7877a9d96143c1f4"></script>
+<script src="app.js?v=7877a9d96143c1f4"></script>
 </body>
 </html>
