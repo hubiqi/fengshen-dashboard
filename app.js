@@ -3231,6 +3231,14 @@ function renderMng() {
       row('📍', '送达定位偏差', "openDeliver('')") +
     '</div>' +
     '<div class="mcard">' +
+      row('📸', '今日履约质量（T0）', 'openT0()', '实时') +
+      row('🛵', '物资租用记录', 'openRent()') +
+      row('🩺', '健康证待处理', 'openHealth()') +
+      row('🔋', '合规车电审核', 'openVehicle()') +
+      row('👥', '运力规模汇总', 'openCap()') +
+      row('⏰', '提醒开工', 'openRemind()') +
+    '</div>' +
+    '<div class="mcard">' +
       row('🩺', '模块体检', 'hmAll()') +
       row('↻', '刷新今日数据', "document.getElementById('btnPull').click()") +
       row('⚙', '账号与设置', "document.getElementById('btnCfg').click()") +
@@ -7753,10 +7761,18 @@ function renderTodo() {
   var s = TODO.summary || {};
   var errs = Object.keys(TODO.errors || {});
 
-  $('todoStat').innerHTML = ['商站任务', '离职审批', '发薪任务'].map(function (g) {
+  var _gAll = ['商站任务', '离职审批', '离职待生效', '健康证', '发薪任务'];
+  Object.keys(s).forEach(function (k) {
+    if (k !== '合计' && _gAll.indexOf(k) < 0) _gAll.push(k);
+  });
+  $('todoStat').innerHTML = _gAll.filter(function (g) {
+    return (s[g] || 0) > 0 || ['商站任务', '离职审批', '发薪任务'].indexOf(g) >= 0;
+  }).map(function (g) {
     var n = s[g] || 0;
     return '<span class="tchip' + (n ? ' on' : ' off') + '">' + g + ' <b>' + n + '</b></span>';
-  }).join('') + (errs.length ? '<span class="tchip err" title="' + esc(TODO.errors[errs[0]]) + '">⚠ ' + errs.length + '源失败</span>' : '')
+  }).join('')
+    + (TODO.notes && TODO.notes['车电审核']
+        ? '<span class="tchip off" title="' + esc(TODO.notes['车电审核']) + '">车电审核 无权限</span>' : '') + (errs.length ? '<span class="tchip err" title="' + esc(TODO.errors[errs[0]]) + '">⚠ ' + errs.length + '源失败</span>' : '')
     // ★ 需要人工处理时（风神账号失效/账户下线）：把原因和动作直接显示出来。
     //   原来只把原始 JSON 塞进 title，用户看到「账户下线 AeolusAccountSerivce...」
     //   完全不知道该干嘛。现在给一句人话 + 一个「去登录」按钮。
@@ -7817,7 +7833,7 @@ function renderTodo() {
     }).join('') + '<div class="g-nowline" style="left:' + X(now) + '%"></div></div></div>');
 
   /* 按 group 分行，行内按结束时间排序（快到期的在前） */
-  var groups = ['离职审批', '发薪任务', '商站任务'];
+  var groups = ['离职审批', '离职待生效', '健康证', '车电审核', '发薪任务', '商站任务'];
   groups.forEach(function (g) {
     var rows = items.filter(function (r) { return r.it.group === g; });
     if (!rows.length) return;
@@ -7879,6 +7895,7 @@ function loadTodo(force, silent) {
   // ★ force（点 ↻）后端会同步去平台拉，8~15 秒，超时给足
   api('/api/todo' + aq, force ? { timeout: 60000 } : {}).then(function (j) {
     TODO.items = j.items || []; TODO.errors = j.errors || {};
+    TODO.notes = j.notes || {};
     TODO.summary = j.summary || {}; TODO.fetchedAt = j.fetchedAt || 0; TODO.loaded = true;
     TODO.stale = !!j.stale; TODO.ageSec = j.ageSec || 0; TODO.loading = false;
     TODO.needRelogin = !!j.needRelogin; TODO.pending = !!j.pending; if (j.ok) TODO.errMsg = '';
@@ -10300,4 +10317,245 @@ function finRender() {
       if (el2) { el2.focus(); try { el2.setSelectionRange(pos, pos); } catch (e) {} }
     });
   }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   ★ 2026-12-19：运营工具（对齐风神插件）
+     T0 今日履约质量 / 拍照送达率 / 物资租用 / 健康证 / 合规车电审核 /
+     运力规模汇总 / 提醒开工 —— 都在「管理」tab 里点开弹窗。
+   ══════════════════════════════════════════════════════════════════════ */
+var CAP_DATA = null;
+var CAP_TGT = {};
+
+function opsOpen(head, html) {
+  applyModal({ head: esc(head),
+    body: '<div id="opsBox" class="ops-box">' + (html || modalSkel(5)) + '</div>' });
+}
+function opsSet(html) {
+  var b = $('opsBox');
+  if (b) b.innerHTML = html;
+}
+function opsTags(arr) {
+  return arr.filter(function (x) { return x && x[1] != null && x[1] !== ''; })
+    .map(function (x) {
+      return '<span class="ops-kpi' + (x[2] ? ' ' + x[2] : '') + '"><em>' + esc(x[0]) +
+        '</em><b>' + x[1] + '</b></span>';
+    }).join('');
+}
+function opsTbl(heads, rows) {
+  var h = '<div class="ops-scroll"><table class="ds-tbl"><thead><tr>';
+  heads.forEach(function (x) {
+    h += '<th' + (x.r ? ' class="r"' : '') + '>' + esc(x.n || x) + '</th>';
+  });
+  h += '</tr></thead><tbody>';
+  rows.forEach(function (r) {
+    h += '<tr>' + r.map(function (c) {
+      if (c && c.html != null) return '<td' + (c.r ? ' class="r"' : '') + '>' + c.html + '</td>';
+      return '<td>' + esc(c == null ? '—' : c) + '</td>';
+    }).join('') + '</tr>';
+  });
+  return h + '</tbody></table></div>';
+}
+function opsDelta(cur, prev, dp, suf, lower) {
+  if (cur == null || prev == null) return '';
+  var d = cur - prev;
+  if (Math.abs(d) < 0.005) return ' <i class="ops-vs">持平</i>';
+  var good = lower ? d < 0 : d > 0;
+  return ' <i class="ops-vs ' + (good ? 'g' : 'r') + '">' + (d > 0 ? '+' : '') +
+    d.toFixed(dp) + (suf || '') + '</i>';
+}
+function _opsDur(v) { return v == null ? '—' : (Number(v).toFixed(1) + ' 秒'); }
+function _opsRate(v) { return v == null ? '—' : (Number(v).toFixed(2) + '%'); }
+
+/* ── 今日履约质量（T0 实时）+ 拍照送达率 ─────────────────────────── */
+function openT0() {
+  opsOpen('今日履约质量（T0 实时）');
+  api('/api/t0' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
+    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>');
+    var t = j.total || {}, y = j.yday || {}, p = j.photo || {};
+    var h = '<div class="ops-sec">数据截至 ' + esc(j.at || '') + '（昨日同一时点对照 ' +
+      (y.orders != null ? esc(y.orders + ' 单') : '—') + '）</div>' +
+      '<div class="ops-kpis">' + opsTags([
+        ['完单', num(t.done) + ' 单' + (y.done != null ? opsDelta(t.done, y.done, 0, ' 单') : '')],
+        ['准时率', _opsRate(t.t8) + (y.t8 != null ? opsDelta(t.t8, y.t8, 2, 'pp') : ''),
+          t.t8 != null && t.t8 < 90 ? 'bad' : (t.t8 != null && t.t8 < 93 ? 'warn' : 'ok')],
+        ['单均复合超时', _opsDur(t.ovt) + (y.ovt != null ? opsDelta(t.ovt, y.ovt, 1, ' 秒', true) : '')],
+        ['投诉', num(t.complaint)], ['差评', num(t.bad)],
+        ['提前点', num(t.early)], ['物流责', num(t.lu)], ['索赔', num(t.claim)],
+        ['在跑骑手', num(t.riders) + ' 人']
+      ]) + '</div>';
+    // 拍照送达率
+    h += '<div class="ops-sec">拍照送达率 · 后台逐单扫描（订单详情 completePhotos）</div>';
+    if (p.scanned) {
+      h += '<div class="ops-kpis">' + opsTags([
+        ['已扫描', num(p.scanned) + ' / ' + num(p.done) + ' 单'],
+        ['拍照率', p.rate == null ? '—' : Number(p.rate).toFixed(1) + '%'],
+        ['有送达照片', num(p.photo) + ' 单', p.rate != null && p.rate < 60 ? 'warn' : ''],
+        ['未拍照', num(p.scanned - p.photo) + ' 单'],
+        ['待扫描', num(p.pending) + ' 单']
+      ]) + '</div>';
+    } else {
+      h += '<div class="ops-note">后台正在扫描（每 ~2.5 秒最多 18 单，页面刷新后数字会递增）…</div>';
+    }
+    // 站点明细
+    var rows = (j.sites || []).map(function (s) {
+      return [s.site, num(s.done), _opsRate(s.t8), _opsDur(s.ovt),
+        num(s.complaint), num(s.bad), num(s.early), num(s.lu), num(s.riders)];
+    });
+    h += '<div class="ops-sec">站点明细</div>' +
+      opsTbl([{ n: '站点' }, { n: '完单', r: 1 }, { n: '准时率', r: 1 }, { n: '复合超时', r: 1 },
+        { n: '投诉', r: 1 }, { n: '差评', r: 1 }, { n: '提前点', r: 1 }, { n: '物流责', r: 1 },
+        { n: '骑手', r: 1 }], rows);
+    if (p.scanned && p.sites && p.sites.length) {
+      h += '<div class="ops-sec">站点拍照率（已扫描部分）</div>' +
+        opsTbl([{ n: '站点' }, { n: '完单', r: 1 }, { n: '已扫', r: 1 }, { n: '拍照', r: 1 },
+          { n: '拍照率', r: 1 }],
+          p.sites.map(function (s) {
+            return [s.site, num(s.done), num(s.scanned), num(s.photo),
+              s.rate == null ? '—' : Number(s.rate).toFixed(1) + '%'];
+          }));
+    }
+    opsSet(h);
+  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
+}
+
+/* ── 物资租用记录 ──────────────────────────────────────────────────── */
+function openRent() {
+  opsOpen('物资租用记录');
+  api('/api/ops/rent' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
+    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && (j.error || j.err)) || '取数失败') + '</div>');
+    var now = Date.now(), m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+    var list = j.list || [];
+    var active = 0, thisMonth = 0;
+    list.forEach(function (r) {
+      if ((r.endMs || 0) >= now) active++;
+      if ((r.startMs || 0) >= m0.getTime()) thisMonth++;
+    });
+    var h = '<div class="ops-kpis">' + opsTags([
+      ['租用记录', num(j.total) + ' 条'], ['本月新增', num(thisMonth) + ' 条'],
+      ['当前生效', num(active) + ' 条'],
+      ['电动车', num((j.byCat || {})['电动车'] || 0) + ' 条'],
+      ['住宿', num((j.byCat || {})['住宿'] || 0) + ' 条']
+    ]) + '</div>' +
+      '<div class="ops-sec">最近 ' + Math.min(200, list.length) + ' 条（共 ' + num(j.total) + ' 条）</div>';
+    h += opsTbl([{ n: '骑手' }, { n: '站点' }, { n: '类型' }, { n: '数量', r: 1 },
+      { n: '开始' }, { n: '结束' }, { n: '状态' }, { n: '登记人' }],
+      list.slice(0, 200).map(function (r) {
+        return [r.knightName + '\n' + r.knightId, r.site, r.category || r.type, num(r.num),
+          ymdOfMs(r.startMs), ymdOfMs(r.endMs),
+          { html: '<span class="ops-st ' + ((r.endMs || 0) >= now ? 'ok' : 'off') + '">' +
+            ((r.endMs || 0) >= now ? '生效中' : '已结束') + '</span>' },
+          r.operator || '—'];
+      }));
+    opsSet(h);
+  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
+}
+function ymdOfMs(ms) {
+  if (!ms) return '—';
+  var d = new Date(ms);
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+function ymdOfStr(s) {
+  s = String(s || '');
+  if (s.length >= 10 && s[4] === '-') return s.slice(5, 10);
+  return s;
+}
+
+/* ── 健康证待处理 ──────────────────────────────────────────────────── */
+function openHealth() {
+  opsOpen('健康证待处理');
+  api('/api/ops/health' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
+    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>');
+    var c = j.counts || {};
+    var h = '<div class="ops-kpis">' + opsTags([
+      ['待处理', num(j.total) + ' 人', j.total ? 'warn' : 'ok'],
+      ['未上传', num(c['未上传']) + ' 人'], ['即将过期', num(c['即将过期']) + ' 人'],
+      ['已过期', num(c['已过期']) + ' 人']
+    ]) + '</div>' +
+      '<div class="ops-sec">启用中且健康证异常的骑手（来源：蚯蚓/骑手列表 knights_info）</div>';
+    h += opsTbl([{ n: '姓名' }, { n: '站点' }, { n: '手机' }, { n: '状态' }],
+      (j.list || []).map(function (r) {
+        return [r.name, r.teamName, r.mobile, { html: '<span class="ops-st ' + (r.hcCode === 0 ? 'bad' : (r.hcCode === 4 ? 'bad' : 'warn')) + '">' + esc(r.hcLabel) + '</span>' }];
+      }));
+    if (j.err) h += '<div class="ops-note">部分状态拉取失败：' + esc(j.err) + '</div>';
+    opsSet(h);
+  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
+}
+
+/* ── 合规车电审核 ──────────────────────────────────────────────────── */
+function openVehicle() {
+  opsOpen('合规车电审核');
+  api('/api/ops/vehicle' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
+    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>');
+    if (j.noPermission) {
+      return opsSet('<div class="ops-note">' + esc(j.note || '当前账号无权限') + '</div>');
+    }
+    var h = '<div class="ops-kpis">' + opsTags([['本月抽查不通过', num(j.total) + ' 条', j.total ? 'bad' : 'ok']]) + '</div>';
+    h += opsTbl([{ n: '骑手' }, { n: '站点' }, { n: '状态' }],
+      (j.list || []).map(function (r) { return [r.knightName, r.site, r.auditStatusText]; }));
+    if (j.note) h += '<div class="ops-note">' + esc(j.note) + '</div>';
+    opsSet(h);
+  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
+}
+
+/* ── 提醒开工 ──────────────────────────────────────────────────────── */
+function openRemind() {
+  opsOpen('提醒开工');
+  api('/api/ops/remind').then(function (j) {
+    opsSet('<div class="ops-note">' + esc((j && j.note) || '暂不可用') + '</div>');
+  }).catch(function () {
+    opsSet('<div class="ops-note">平台提醒开工接口未打通，该功能暂不可用。</div>');
+  });
+}
+
+/* ── 运力规模汇总 ──────────────────────────────────────────────────── */
+function capTgtKey() { return 'fs_cap_tgt_' + (ACCT || '_'); }
+function capTgtLoad() {
+  try { CAP_TGT = JSON.parse(localStorage.getItem(capTgtKey()) || '{}') || {}; }
+  catch (e) { CAP_TGT = {}; }
+}
+function capTgtSet(name, v) {
+  var n = Number(v);
+  if (!isFinite(n) || n < 0) n = 0;
+  if (n) CAP_TGT[name] = n; else delete CAP_TGT[name];
+  try { localStorage.setItem(capTgtKey(), JSON.stringify(CAP_TGT)); } catch (e) {}
+  capPaint();
+}
+function openCap() {
+  opsOpen('运力规模汇总');
+  capTgtLoad();
+  api('/api/ops/capacity' + (ACCT ? '?acct=' + q(ACCT) : '')).then(function (j) {
+    if (!j || !j.ok) return opsSet('<div class="am-empty">' + esc((j && j.error) || '取数失败') + '</div>');
+    CAP_DATA = j;
+    capPaint();
+  }).catch(function (e) { opsSet('<div class="am-empty">加载失败：' + esc(String(e && e.message || e)) + '</div>'); });
+}
+function capPaint() {
+  var j = CAP_DATA;
+  if (!j) return;
+  var h = '<div class="ops-sec">' + esc(j.date || '') + ' · 按商圈片（目标可手填，存在本机）</div>';
+  var rows = (j.districts || []).map(function (r) {
+    var tg = Number(CAP_TGT[r.name] || 0);
+    var gap = tg ? (r.active7 - tg) : null;
+    var rate = tg ? (r.active7 * 100 / tg) : null;
+    return [r.name, num(r.active7), num(r.valid5), num(r.today), num(r.entry),
+      num(r.firstRun), num(r.leave),
+      { html: '<input class="ops-inp" type="number" min="0" value="' + (tg || '') +
+        '" placeholder="目标" onchange="capTgtSet(\'' + esc(String(r.name).replace(/'/g, "\\'")) + '\', this.value)">' },
+      { r: 1, html: gap == null ? '—' : (gap >= 0 ? '+<b class="g">' + gap + '</b>' : '<b class="r">' + gap + '</b>') },
+      { r: 1, html: rate == null ? '—' : (rate >= 100 ? '<b class="g">' + rate.toFixed(1) + '%</b>' : '<b class="r">' + rate.toFixed(1) + '%</b>') }];
+  });
+  var t = j.total || {};
+  var tgSum = 0;
+  (j.districts || []).forEach(function (r) { tgSum += Number(CAP_TGT[r.name] || 0); });
+  rows.push([{ html: '<b>' + esc(t.name || '汇总') + '</b>' }, num(t.active7), num(t.valid5), num(t.today),
+    num(t.entry), num(t.firstRun), num(t.leave),
+    { html: tgSum ? '<b>' + tgSum + '</b>' : '—' },
+    { r: 1, html: tgSum ? ((t.active7 - tgSum) >= 0 ? '+<b class="g">' + (t.active7 - tgSum) + '</b>' : '<b class="r">' + (t.active7 - tgSum) + '</b>') : '—' },
+    { r: 1, html: tgSum ? ((t.active7 * 100 / tgSum).toFixed(1) + '%') : '—' }]);
+  h += opsTbl([{ n: '商圈片 / 地址' }, { n: '在职规模(7天)', r: 1 }, { n: '5天有效出勤', r: 1 },
+    { n: '今日在跑', r: 1 }, { n: '今日入职', r: 1 }, { n: '今日首跑', r: 1 }, { n: '今日离职', r: 1 },
+    { n: '规模目标' }, { n: '缺口', r: 1 }, { n: '达成率', r: 1 }], rows);
+  if (j.note) h += '<div class="ops-note">' + esc(j.note) + '</div>';
+  opsSet(h);
 }

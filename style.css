@@ -1764,3 +1764,27 @@ body.view-mng  #homeView, body.view-mng #opsView{display:none}
 /* ★ 2026-12-19：出勤明细 · 骑手违规原因备注 */
 .att-vio{font-size:11.5px;color:#c2410c;line-height:1.45;margin-top:3px;padding:3px 8px;
   background:#fff7ed;border-left:2px solid #f59e0b;border-radius:0 6px 6px 0;word-break:break-all}
+
+/* ★ 2026-12-19 运营工具弹窗（T0 履约质量 / 租用 / 健康证 / 运力规模） */
+.ops-box{padding:2px 0 8px}
+.ops-sec{font-size:12px;color:#64748b;margin:12px 2px 6px;font-weight:600}
+.ops-kpis{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 4px}
+.ops-kpi{display:flex;align-items:baseline;gap:5px;padding:5px 9px;border-radius:8px;
+  background:#f8fafc;border:1px solid #e2e8f0;font-size:12px}
+.ops-kpi em{font-style:normal;color:#64748b}
+.ops-kpi b{color:#0f172a;font-weight:700;font-variant-numeric:tabular-nums}
+.ops-kpi.ok{background:#f0fdf4;border-color:#bbf7d0}
+.ops-kpi.warn{background:#fffbeb;border-color:#fde68a}
+.ops-kpi.bad{background:#fef2f2;border-color:#fecaca}
+.ops-vs{font-style:normal;font-size:11px;color:#94a3b8;margin-left:2px}
+.ops-vs.g{color:#16a34a}.ops-vs.r{color:#dc2626}
+.ops-note{font-size:12.5px;color:#475569;background:#f8fafc;border:1px dashed #cbd5e1;
+  border-radius:8px;padding:10px 12px;line-height:1.6}
+.ops-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;max-height:56vh;overflow-y:auto}
+.ops-st{display:inline-block;padding:1px 6px;border-radius:6px;font-size:11.5px;font-weight:600}
+.ops-st.ok{background:#dcfce7;color:#166534}
+.ops-st.off{background:#f1f5f9;color:#64748b}
+.ops-st.warn{background:#fef3c7;color:#92400e}
+.ops-st.bad{background:#fee2e2;color:#991b1b}
+.ops-inp{width:58px;padding:3px 5px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;text-align:right}
+.ops-box b.g{color:#16a34a}.ops-box b.r{color:#dc2626}
