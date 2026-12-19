@@ -4985,11 +4985,12 @@ function openAtt() {
     body: '<div id="attBody">' + (ATT.data ? '' : modalSkel(8)) + '</div>'
   });
   if (ATT.data) paintAtt($('attBody'));
-  else loadAtt(1);
+  // ★ 2026-12-19：不再传 force=1 —— 后台常驻预热，请求直接读内存快照
+  else loadAtt();
   if (!ATT.timer) {
     ATT.timer = setInterval(function () {
       if (!$('attBody')) { clearInterval(ATT.timer); ATT.timer = null; return; }
-      loadAtt(1);
+      loadAtt();
     }, 30000);
   }
 }
