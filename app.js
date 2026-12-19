@@ -5001,13 +5001,22 @@ function attPick(f) {
   if (b) paintAtt(b);
 }
 
+/* 当前时段是否有排班：scheduledTimeCode 是否包含当前 timeCode（无 timeCode 时退回全天排班） */
+function attIsSched(x, tc) {
+  if (!tc) return !!x.scheduled;
+  var cs = x.schedCodes || [];
+  for (var i = 0; i < cs.length; i++) { if (parseInt(cs[i], 10) === tc) return true; }
+  return false;
+}
+
 function paintAtt(box) {
   var j = ATT.data;
   if (!j || !box) return;
   var sc = box.scrollTop;
   var s = j.sum || {};
   var riders = j.riders || [];
-  var nSched = riders.filter(function (x) { return x.scheduled; }).length;
+  var _tc = parseInt(j.timeCode || '0', 10);
+  var nSched = riders.filter(function (x) { return attIsSched(x, _tc); }).length;
   var nOn = riders.filter(function (x) { return x.status === 1; }).length;
   var nOffBo = riders.filter(function (x) { return x.status !== 1 && (x.bo || 0) > 0; }).length;
   var nOffZ = riders.filter(function (x) { return x.status !== 1 && !(x.bo || 0); }).length;
@@ -5053,7 +5062,7 @@ function paintAtt(box) {
     if (ATT.filter === 'online') return x.status === 1;
     if (ATT.filter === 'offbo') return x.status !== 1 && (x.bo || 0) > 0;
     if (ATT.filter === 'offzero') return x.status !== 1 && !(x.bo || 0);
-    return !!x.scheduled;
+    return attIsSched(x, _tc);
   });
   if (ATT.filter === 'offbo') {
     list.sort(function (a, b) { return (b.bo || 0) - (a.bo || 0); });
