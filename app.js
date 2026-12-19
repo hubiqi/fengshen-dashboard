@@ -5009,6 +5009,9 @@ function attIsSched(x, tc) {
   return false;
 }
 
+/* 在线状态：1 在线 / 4 申请下线中 / 5 申请小休中 都算在线（2026-12-19） */
+function attIsOnline(x) { return x.status === 1 || x.status === 4 || x.status === 5; }
+
 function paintAtt(box) {
   var j = ATT.data;
   if (!j || !box) return;
@@ -5017,9 +5020,9 @@ function paintAtt(box) {
   var riders = j.riders || [];
   var _tc = parseInt(j.timeCode || '0', 10);
   var nSched = riders.filter(function (x) { return attIsSched(x, _tc); }).length;
-  var nOn = riders.filter(function (x) { return attIsSched(x, _tc) && x.status === 1; }).length;
-  var nOffBo = riders.filter(function (x) { return attIsSched(x, _tc) && x.status !== 1 && (x.bo || 0) > 0; }).length;
-  var nOffZ = riders.filter(function (x) { return attIsSched(x, _tc) && x.status !== 1 && !(x.bo || 0); }).length;
+  var nOn = riders.filter(function (x) { return attIsSched(x, _tc) && attIsOnline(x); }).length;
+  var nOffBo = riders.filter(function (x) { return attIsSched(x, _tc) && !attIsOnline(x) && (x.bo || 0) > 0; }).length;
+  var nOffZ = riders.filter(function (x) { return attIsSched(x, _tc) && !attIsOnline(x) && !(x.bo || 0); }).length;
   var chips = [
     ['sched', '排班', nSched],
     ['online', '在线（在线率）', nOn],
@@ -5063,9 +5066,9 @@ function paintAtt(box) {
 
   var list = riders.filter(function (x) {
     if (!attIsSched(x, _tc)) return false;
-    if (ATT.filter === 'online') return x.status === 1;
-    if (ATT.filter === 'offbo') return x.status !== 1 && (x.bo || 0) > 0;
-    if (ATT.filter === 'offzero') return x.status !== 1 && !(x.bo || 0);
+    if (ATT.filter === 'online') return attIsOnline(x);
+    if (ATT.filter === 'offbo') return !attIsOnline(x) && (x.bo || 0) > 0;
+    if (ATT.filter === 'offzero') return !attIsOnline(x) && !(x.bo || 0);
     return true;
   });
   if (ATT.filter === 'offbo') {
