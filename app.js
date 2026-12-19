@@ -4968,7 +4968,7 @@ function renderAttCard() {
     '<div class="mtr-top"><span class="mtr-name">出勤</span>' +
       '<span class="mtr-pill">' + pill + '</span></div>' +
     '<div class="mtr-val">' + rate + '<span class="mtr-unit">出勤率</span></div>' +
-    '<div class="mtr-sub">在线 ' + (s.online || 0) + ' / 应排 ' + (s.scheduled || 0) +
+    '<div class="mtr-sub">在线 ' + (s.online || 0) + ' / 实排 ' + (s.scheduled || 0) +
       ' · 未在线 ' + noOn + ' · 已出勤 ' + (s.attend || 0) + '</div>' +
     '<div class="mtr-ft"><span>' + esc(p.name || '') + ' · 实时</span>' +
       '<span class="lnk" onclick="openAtt()">明细 ›</span></div></div>';
@@ -5017,9 +5017,9 @@ function paintAtt(box) {
   var riders = j.riders || [];
   var _tc = parseInt(j.timeCode || '0', 10);
   var nSched = riders.filter(function (x) { return attIsSched(x, _tc); }).length;
-  var nOn = riders.filter(function (x) { return x.status === 1; }).length;
-  var nOffBo = riders.filter(function (x) { return x.status !== 1 && (x.bo || 0) > 0; }).length;
-  var nOffZ = riders.filter(function (x) { return x.status !== 1 && !(x.bo || 0); }).length;
+  var nOn = riders.filter(function (x) { return attIsSched(x, _tc) && x.status === 1; }).length;
+  var nOffBo = riders.filter(function (x) { return attIsSched(x, _tc) && x.status !== 1 && (x.bo || 0) > 0; }).length;
+  var nOffZ = riders.filter(function (x) { return attIsSched(x, _tc) && x.status !== 1 && !(x.bo || 0); }).length;
   var chips = [
     ['sched', '排班', nSched],
     ['online', '在线（在线率）', nOn],
@@ -5027,11 +5027,11 @@ function paintAtt(box) {
     ['offzero', '下线0背单', nOffZ]
   ];
   var onRate = s.scheduled ? (s.online * 100 / s.scheduled) : null;
-  var h = '<div class="ap-err" style="background:#f8fafc;color:#334155">应排 <b>' +
+  var h = '<div class="ap-err" style="background:#f8fafc;color:#334155">实排 <b>' +
     (s.scheduled || 0) + '</b> · 在线 <b>' + (s.online || 0) + '</b>' +
     (onRate == null ? '' : '（在线率 ' + onRate.toFixed(1) + '%）') +
     ' · 出勤 <b>' + (s.attend || 0) + '</b>' +
-    (s.rate == null ? '' : '（' + s.rate + '%）') +
+    (s.rate == null ? '' : '（' + Math.round(Number(s.rate)) + '%）') +
     ' · 下线背单 <b style="color:#c2410c">' + nOffBo + '</b>' +
     ' · 下线0背单 <b style="color:#c2410c">' + nOffZ + '</b>' +
     (j.err ? '<br>取数告警：' + esc(j.err) : '') +
@@ -5044,11 +5044,14 @@ function paintAtt(box) {
   h += (j.sites || []).filter(function (x) { return x.scheduled > 0 || x.online > 0; })
     .map(function (x) {
       var cls = x.notOnline >= 5 ? 'ap-no' : (x.notOnline > 0 ? 'ap-skip' : 'ap-ok');
+      var _sr = x.scheduled ? (x.online * 100 / x.scheduled) : null;
       return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
         '<span class="' + cls + '">未在线 ' + x.notOnline + '</span></div>' +
-        '<div class="ap-i2"><b class="ap-facts">应排 ' + x.scheduled + ' · 出勤 ' + x.attend +
-        (x.rate == null ? '' : '（' + x.rate + '%）') + ' · 在线 ' + x.online +
-        (x.zeroOrder ? ' · 零单 ' + x.zeroOrder : '') + '</b></div></div>';
+        '<div class="ap-i2"><b class="ap-facts">实排 ' + x.scheduled +
+        ' · 在线 ' + x.online + (_sr == null ? '' : '（在线率 ' + _sr.toFixed(1) + '%）') +
+        ' · 出勤 ' + x.attend + (x.rate == null ? '' : '（' + Math.round(Number(x.rate)) + '%）') +
+        ' · 下线背单 ' + (x.offBo || 0) + ' · 下线0背单 ' + (x.offZero || 0) +
+        '</b></div></div>';
     }).join('') || '<div class="ap-empty">暂无站点数据</div>';
 
   h += '<div class="ap-sec">骑手</div><div class="ap-btnrow" style="margin-bottom:8px">' +
@@ -5059,10 +5062,11 @@ function paintAtt(box) {
     }).join('') + '</div>';
 
   var list = riders.filter(function (x) {
+    if (!attIsSched(x, _tc)) return false;
     if (ATT.filter === 'online') return x.status === 1;
     if (ATT.filter === 'offbo') return x.status !== 1 && (x.bo || 0) > 0;
     if (ATT.filter === 'offzero') return x.status !== 1 && !(x.bo || 0);
-    return attIsSched(x, _tc);
+    return true;
   });
   if (ATT.filter === 'offbo') {
     list.sort(function (a, b) { return (b.bo || 0) - (a.bo || 0); });
