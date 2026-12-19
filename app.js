@@ -7094,12 +7094,18 @@ function renderHome(j) {
      首页只回答一个问题 ——「今天跑得怎么样」。搬运代码见 renderOpsSummary()。 */
 
   box.innerHTML = h;
+  /* ★ 2026-12-19：innerHTML 重建会清掉 6 张指标卡/运营 4 卡/趋势图，
+     网络回来前先用【内存里已有的数据】同步画一遍（避免卡片先消失再出现）；
+     下面各 load* 仍照常发请求，回来后再静默更新。 */
   renderDashMain(j);
+  if (HOME.alerts) { renderAlerts(HOME.alerts); updateAlertBadge(HOME.alerts); }
+  if (ATT.data) renderAttCard();
+  if (DUTY.data) renderDutyCard();
+  if (APPLY.data) renderApplyCard();
   loadIntraday();
   renderBizCards(j);
   renderSysLine(j);
   renderOpsSummary(j);
-  if (HOME.alerts) { renderAlerts(HOME.alerts); updateAlertBadge(HOME.alerts); }
   loadAtt();
   loadDuty();
   loadApply();
