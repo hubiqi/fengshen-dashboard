@@ -5026,7 +5026,7 @@ function paintAtt(box) {
   var sc = box.scrollTop;
   var s = j.sum || {};
   var riders = j.riders || [];
-  var _tc = parseInt(j.timeCode || '0', 10);
+  var _tc = parseInt((j.schedCode != null ? j.schedCode : j.timeCode) || '0', 10);
   var nSched = riders.filter(function (x) { return attIsSched(x, _tc); }).length;
   var nOn = riders.filter(function (x) { return attIsSched(x, _tc) && attIsOnline(x); }).length;
   var nOffBo = riders.filter(function (x) { return attIsSched(x, _tc) && !attIsOnline(x) && (x.bo || 0) > 0; }).length;
