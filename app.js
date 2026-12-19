@@ -4913,7 +4913,7 @@ function loadApply(force) {
      首页卡片 —— 应排 / 出勤率 / 在线 / 排班未在线（颜色说话）
      明细弹窗 —— 站点排行 + 骑手名单（默认只看「排班了没在线」和「异常」）
    数据 60 秒缓存在服务端，前端 30 秒自动刷一次。 */
-var ATT = { data: null, timer: null, loading: false, filter: 'issue' };
+var ATT = { data: null, timer: null, loading: false, filter: 'sched' };
 
 function loadAtt(force) {
   if (ATT.loading) return;
@@ -5005,21 +5005,30 @@ function paintAtt(box) {
   if (!j || !box) return;
   var sc = box.scrollTop;
   var s = j.sum || {};
+  var riders = j.riders || [];
+  var nSched = riders.filter(function (x) { return x.scheduled; }).length;
+  var nOn = riders.filter(function (x) { return x.status === 1; }).length;
+  var nOffBo = riders.filter(function (x) { return x.status !== 1 && (x.bo || 0) > 0; }).length;
+  var nOffZ = riders.filter(function (x) { return x.status !== 1 && !(x.bo || 0); }).length;
   var chips = [
-    ['issue', '要盯的', (j.riders || []).filter(function (x) {
-      return (x.scheduled && x.status !== 1) || x.exception;
-    }).length],
-    ['offline', '不在线', (j.riders || []).filter(function (x) { return x.status !== 1; }).length],
-    ['zero', '在线零单', (j.riders || []).filter(function (x) {
-      return x.status === 1 && x.bo === 0 && x.orders === 0;
-    }).length],
-    ['all', '全部', (j.riders || []).length]
+    ['sched', '排班', nSched],
+    ['online', '在线（在线率）', nOn],
+    ['offbo', '下线背单', nOffBo],
+    ['offzero', '下线0背单', nOffZ]
   ];
+  var onRate = s.scheduled ? (s.online * 100 / s.scheduled) : null;
   var h = '<div class="ap-err" style="background:#f8fafc;color:#334155">应排 <b>' +
-    (s.scheduled || 0) + '</b> · 出勤 <b>' + (s.attend || 0) + '</b>（' +
-    (s.rate == null ? '—' : s.rate + '%') + '） · 在线 <b>' + (s.online || 0) +
-    '</b> · 排班未在线 <b style="color:#c2410c">' + (s.notOnline || 0) + '</b>' +
-    (j.err ? '<br>取数告警：' + esc(j.err) : '') + '</div>';
+    (s.scheduled || 0) + '</b> · 在线 <b>' + (s.online || 0) + '</b>' +
+    (onRate == null ? '' : '（在线率 ' + onRate.toFixed(1) + '%）') +
+    ' · 出勤 <b>' + (s.attend || 0) + '</b>' +
+    (s.rate == null ? '' : '（' + s.rate + '%）') +
+    ' · 下线背单 <b style="color:#c2410c">' + nOffBo + '</b>' +
+    ' · 下线0背单 <b style="color:#c2410c">' + nOffZ + '</b>' +
+    (j.err ? '<br>取数告警：' + esc(j.err) : '') +
+    '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
+    '<button class="ap-btn ghost" style="font-size:12px;padding:5px 10px" onclick="openAttCfg()">自动推送设置</button>' +
+    '<button class="ap-btn ghost" style="font-size:12px;padding:5px 10px" onclick="attPushNow(this)">立即推送一次</button>' +
+    '</div></div>';
 
   h += '<div class="ap-sec">站点<span style="font-weight:400;color:#94a3b8">（按排班未在线排序）</span></div>';
   h += (j.sites || []).filter(function (x) { return x.scheduled > 0 || x.online > 0; })
@@ -5039,12 +5048,15 @@ function paintAtt(box) {
         c[1] + ' ' + c[2] + '</button>';
     }).join('') + '</div>';
 
-  var list = (j.riders || []).filter(function (x) {
-    if (ATT.filter === 'all') return true;
-    if (ATT.filter === 'offline') return x.status !== 1;
-    if (ATT.filter === 'zero') return x.status === 1 && x.bo === 0 && x.orders === 0;
-    return (x.scheduled && x.status !== 1) || x.exception;
+  var list = riders.filter(function (x) {
+    if (ATT.filter === 'online') return x.status === 1;
+    if (ATT.filter === 'offbo') return x.status !== 1 && (x.bo || 0) > 0;
+    if (ATT.filter === 'offzero') return x.status !== 1 && !(x.bo || 0);
+    return !!x.scheduled;
   });
+  if (ATT.filter === 'offbo') {
+    list.sort(function (a, b) { return (b.bo || 0) - (a.bo || 0); });
+  }
   h += list.slice(0, 200).map(function (x) {
     var st = x.status === 1;
     var cls = st ? 'ap-ok' : (x.scheduled ? 'ap-no' : 'ap-skip');
@@ -5053,18 +5065,195 @@ function paintAtt(box) {
     if (x.exception) tags.push('异常');
     if (x.outCircle && st) tags.push('圈外');
     if (st && x.orders === 0) tags.push('零单');
+    var vios = x.vio || [];
     return '<div class="ap-item"><div class="ap-i1"><b>' + dutyName(x) + '</b>' +
       '<em>' + esc(x.site.replace(/-UB$/, '')) + '</em>' +
       '<span class="' + cls + '">' + esc(x.statusText) + '</span></div>' +
       '<div class="ap-i2"><b class="ap-facts">在线 ' + attDur(x.onlineSec) +
       ' · 有效 ' + attDur(x.validSec) + ' · 完单 ' + x.orders +
       ' · 背单 ' + x.bo + '</b>' +
-      (tags.length ? ' ｜ ' + esc(tags.join(' · ')) : '') + '</div></div>';
+      (tags.length ? ' ｜ ' + esc(tags.join(' · ')) : '') + '</div>' +
+      (vios.length ? '<div class="att-vio">违规：' +
+        esc(vios.slice(0, 3).join('；')) + '</div>' : '') +
+      '</div>';
   }).join('') || '<div class="ap-empty">没有符合条件的骑手</div>';
   if (list.length > 200) h += '<div class="ap-empty">还有 ' + (list.length - 200) + ' 人未显示</div>';
 
   box.innerHTML = h;
   box.scrollTop = sc;
+}
+
+/* ═══════════ 出勤预警自动推送（2026-12-19）═══════════
+   推送方法同值班预警：dws 互动卡片原地刷新；可设置站点、选择推送群。 */
+var ATT_GRP = { id: '', name: '', list: [] };
+var ATT_SITES = [];      // [{teamId,name}]
+var ATT_PICK = {};       // teamId -> true
+
+function openAttCfg() {
+  applyModal({
+    head: '<b>出勤预警推送设置</b><em>改完点保存</em>',
+    body: '<div id="attCfgBody">' + modalSkel(4) + '</div>'
+  });
+  api('/api/att/cfg?acct=' + q(ACCT)).then(function (j) {
+    var box = $('attCfgBody');
+    if (!box) return;
+    if (!j || !j.ok) { box.innerHTML = '<div class="ap-empty">配置加载失败</div>'; return; }
+    var c = j.cfg || {};
+    ATT_SITES = j.sites || [];
+    ATT_PICK = {};
+    (c.sites || []).forEach(function (t) { ATT_PICK[String(t)] = true; });
+    ATT_GRP = { id: c.group || '', name: c.groupName || c.group || '', list: [] };
+    box.innerHTML =
+      '<div class="ap-sec">自动推送（钉钉 CLI 卡片，同值班预警）</div>' +
+      '<div class="ap-pr"><span>启用</span><select id="acEn">' +
+      '<option value=""' + (c.enabled ? '' : ' selected') + '>关闭</option>' +
+      '<option value="1"' + (c.enabled ? ' selected' : '') + '>开启</option></select></div>' +
+      '<div class="ap-pr"><span>刷新间隔</span><input id="acRef" type="number" min="30" max="600" value="' +
+      (c.refreshSec || 60) + '" style="width:70px"><em style="color:#94a3b8;font-size:11.5px">秒（30~600）</em></div>' +
+      '<div class="ap-sec">站点（不选＝全部站点）' +
+      '<a href="javascript:;" onclick="attSiteAll()" style="float:right;font-weight:400;font-size:12px;color:#2563eb">全选/清空</a></div>' +
+      '<div class="ap-btnrow" id="acSites" style="flex-wrap:wrap;margin-bottom:8px">' +
+      (ATT_SITES.map(function (x) {
+        var k = String(x.teamId);
+        return '<button class="ap-btn' + (ATT_PICK[k] ? ' on' : ' ghost') +
+          '" data-tid="' + esc(k) + '" style="font-size:12px;padding:5px 10px" ' +
+          'onclick="attSitePick(\'' + esc(k) + '\')">' + esc(shortArea(x.name || k)) + '</button>';
+      }).join('') || '<span class="ap-empty">暂无站点</span>') + '</div>' +
+      '<div class="dt-row"><span>推送群</span>' +
+      '<b class="dt-val gc-cur" id="acGrpCur">' + esc(ATT_GRP.name || '（未选择）') + '</b></div>' +
+      '<div class="gc-box">' +
+      '<input class="dt-in gc-q" id="acGrpQ" type="search" placeholder="搜索群名（如：福州、预警群）…" autocomplete="off">' +
+      '<div class="gc-list" id="acGrpList"><div class="gc-hint">正在加载群列表…</div></div></div>' +
+      '<div class="ap-actions"><button class="ap-btn" onclick="attSaveCfg()">保存</button>' +
+      '<button class="ap-btn ghost" onclick="openAtt()">返回明细</button></div>';
+    var qEl = $('acGrpQ');
+    if (qEl) qEl.oninput = function () { attGrpPaint(); };
+    var listEl = $('acGrpList');
+    if (listEl) listEl.onclick = function (e) {
+      var el = e.target && e.target.closest ? e.target.closest('.gc-opt') : null;
+      if (el) attGrpPick(el.getAttribute('data-id') || '');
+    };
+    api('/api/deliver/groups').then(function (g) {
+      var box2 = $('acGrpList');
+      if (!box2) return;
+      if (!g || !g.ok) { box2.innerHTML = '<div class="gc-hint">群列表取不到，稍后再试</div>'; return; }
+      var lst = g.groups || [];
+      var has = false;
+      for (var i = 0; i < lst.length; i++) if (lst[i].id === ATT_GRP.id) has = true;
+      if (ATT_GRP.id && !has) lst.unshift({ id: ATT_GRP.id, name: ATT_GRP.name || ATT_GRP.id, n: 0 });
+      ATT_GRP.list = lst;
+      attGrpPaint();
+    }).catch(function () {
+      var b2 = $('acGrpList');
+      if (b2) b2.innerHTML = '<div class="gc-hint">群列表加载失败</div>';
+    });
+  }).catch(function () {
+    var b = $('attCfgBody');
+    if (b) b.innerHTML = '<div class="ap-empty">配置加载失败</div>';
+  });
+}
+
+function attSitePick(tid) {
+  tid = String(tid);
+  if (ATT_PICK[tid]) delete ATT_PICK[tid]; else ATT_PICK[tid] = true;
+  var box = $('acSites');
+  if (box) {
+    for (var i = 0; i < box.children.length; i++) {
+      var b = box.children[i];
+      if (b.getAttribute('data-tid') === tid) {
+        b.className = 'ap-btn' + (ATT_PICK[tid] ? ' on' : ' ghost');
+      }
+    }
+  }
+}
+
+function attSiteAll() {
+  var any = false;
+  ATT_SITES.forEach(function (x) { if (ATT_PICK[String(x.teamId)]) any = true; });
+  ATT_PICK = {};
+  if (!any) ATT_SITES.forEach(function (x) { ATT_PICK[String(x.teamId)] = true; });
+  var box = $('acSites');
+  if (box) {
+    for (var i = 0; i < box.children.length; i++) {
+      var b = box.children[i];
+      var k = b.getAttribute('data-tid');
+      b.className = 'ap-btn' + (ATT_PICK[k] ? ' on' : ' ghost');
+    }
+  }
+}
+
+function attGrpPick(id) {
+  if (!id) { ATT_GRP.id = ''; ATT_GRP.name = ''; }
+  else {
+    for (var i = 0; i < ATT_GRP.list.length; i++) {
+      if (ATT_GRP.list[i].id === id) {
+        ATT_GRP.id = id; ATT_GRP.name = ATT_GRP.list[i].name || id; break;
+      }
+    }
+  }
+  var cur = $('acGrpCur');
+  if (cur) cur.textContent = ATT_GRP.name || '（未选择）';
+  attGrpPaint();
+}
+
+function attGrpPaint() {
+  var box = $('acGrpList');
+  if (!box) return;
+  var qEl = $('acGrpQ');
+  var qq = String((qEl && qEl.value) || '').trim().toLowerCase();
+  var all = ATT_GRP.list || [];
+  var h = '';
+  var n = 0;
+  for (var i = 0; i < all.length; i++) {
+    var g = all[i];
+    if (qq && String(g.name || '').toLowerCase().indexOf(qq) < 0) continue;
+    n++;
+    h += '<div class="gc-opt' + (g.id === ATT_GRP.id ? ' on' : '') + '" data-id="' +
+      esc(g.id) + '"><span>' + esc(g.name || g.id) + '</span>' +
+      (g.n ? '<em>' + g.n + '人</em>' : '') + '</div>';
+  }
+  var tip = '';
+  if (!all.length) tip = '正在加载群列表…';
+  else if (qq) tip = n ? ('匹配 ' + n + ' / ' + all.length + ' 个群') : '没有匹配的群';
+  else tip = '共 ' + all.length + ' 个群 · 输入关键字筛选';
+  if (qq && !n) h += '<div class="gc-hint gc-none">没有匹配「' + esc(qq) + '」的群</div>';
+  box.innerHTML = '<div class="gc-hint">' + esc(tip) + '</div>' + h;
+}
+
+function attSaveCfg() {
+  var ref = Number(($('acRef') || {}).value || 60);
+  var sites = [];
+  ATT_SITES.forEach(function (x) {
+    if (ATT_PICK[String(x.teamId)]) sites.push(Number(x.teamId));
+  });
+  var cfg = {
+    enabled: !!($('acEn') || {}).value,
+    refreshSec: Math.min(600, Math.max(30, ref || 60)),
+    sites: sites,
+    group: ATT_GRP.id || '',
+    groupName: ATT_GRP.name || ''
+  };
+  api('/api/att/cfg?acct=' + q(ACCT), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ _acct: ACCT, cfg: cfg })
+  }).then(function (r) {
+    if (r && r.ok) { toast('已保存'); openAtt(); }
+    else toast('保存失败：' + ((r && r.error) || '未知'));
+  }).catch(function () { toast('保存失败'); });
+}
+
+function attPushNow(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '推送中…'; }
+  api('/api/att/push?acct=' + q(ACCT), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ _acct: ACCT })
+  }).then(function (r) {
+    if (btn) { btn.disabled = false; btn.textContent = '立即推送一次'; }
+    toast(r && r.ok ? '已推送' : ('推送失败：' + ((r && r.error) || '未知')));
+  }).catch(function () {
+    if (btn) { btn.disabled = false; btn.textContent = '立即推送一次'; }
+    toast('推送失败');
+  });
 }
 
 /* ═══════════ 值班预警（2026-12-10，从 APK 搬来）═══════════

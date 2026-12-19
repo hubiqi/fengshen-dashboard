@@ -1760,3 +1760,7 @@ body.view-mng  #homeView, body.view-mng #opsView{display:none}
 .gc-opt.on{background:#eff6ff;color:#1d4ed8;font-weight:650}
 .gc-opt.on>em{color:#60a5fa}
 .gc-opt.on::after{content:'✓';flex:none;font-size:12px;color:#1d4ed8}
+
+/* ★ 2026-12-19：出勤明细 · 骑手违规原因备注 */
+.att-vio{font-size:11.5px;color:#c2410c;line-height:1.45;margin-top:3px;padding:3px 8px;
+  background:#fff7ed;border-left:2px solid #f59e0b;border-radius:0 6px 6px 0;word-break:break-all}
