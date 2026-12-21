@@ -32,11 +32,11 @@ function defaultApi() {
 }
 var API = localStorage.getItem(LS_API);
 if (API === null) API = defaultApi();
-// ★ 2026-12-16 22:15：如果当前落在备用线路上且已经超过 20 分钟 → 试一次回主线路
-//   （不然一次抖动就永远停在备用线上，主线路修好了也用不上）。
+// ★ 2026-12-21：直连到 Oracle 的线路经常整段超时，切到备用线路后至少用 24 小时
+//   再尝试回主线路，避免每 20 分钟重新踩一次 15 秒超时 + 一堆切换提示。
 try {
   var _altAt = Number(localStorage.getItem('fs_api_alt_at') || 0);
-  if (_altAt && Date.now() - _altAt > 20 * 60 * 1000) {
+  if (_altAt && Date.now() - _altAt > 24 * 60 * 60 * 1000) {
     var _prime = defaultApi();
     if (_prime !== API) {
       API = _prime;
@@ -124,6 +124,7 @@ function resetBodyLock() {
    主线路（GH=直连 8081 / CF 版=同源 CF 网关）超时或网络不通时，
    同一个请求自动拿另一条线再试一次；成功就把它记成新的 API 并提示一句。
    401/403 不触发切换（那是会话/密钥问题，换线也一样）。 */
+var _LINE_SWITCH_T = 0;
 function _altBase(b) {
   var isDirect = String(b || '').indexOf('158.178.244.142') >= 0;
   return isDirect ? CF_ORIGIN : DIRECT_HTTPS;
@@ -161,6 +162,8 @@ function api(path, opt) {
     //   7 秒上限会让登录、首屏批量请求经常 abort，用户看到的就是
     //   「接口暂时连不上（已自动重试 2 次）：signal is aborted without reason」。
     var _to = opt.timeout || 15000;
+    // 备用线路存在时，直连默认 8 秒就判定不通，别让 20 个并发请求都干等 15 秒
+    if (!opt.timeout && String(_base || '').indexOf('158.178.244.142') >= 0) _to = 8000;
     var tid = ctl ? setTimeout(function () { ctl.abort(); }, _to) : 0;
     function done() { if (tid) clearTimeout(tid); }
     return fetch(url, o).then(function (r) { done(); return r; }, function (e) { done(); throw e; })
@@ -181,7 +184,13 @@ function api(path, opt) {
           localStorage.setItem(LS_API, API);
           localStorage.setItem('fs_api_alt_at', String(Date.now()));
         } catch (e) {}
-        try { toast('主线路不通，已自动切到备用线路', 3000); } catch (e) {}
+        // ★ 2026-12-21：并发请求会同时切备线，提示只弹一次，避免刷一屏 toast
+        try {
+          if (!_LINE_SWITCH_T || Date.now() - _LINE_SWITCH_T > 30000) {
+            _LINE_SWITCH_T = Date.now();
+            toast('主线路不通，已自动切到备用线路', 3000);
+          }
+        } catch (e) {}
       }
       if (r.status === 401) {
         // ★ 区分两种 401：
@@ -3286,7 +3295,8 @@ function loadHome(force) {
   if (!HOME.data) box.innerHTML = '<div class="hm-sec"><div class="hm-head"><h3>正在汇总…</h3></div></div>';
   // ★ 2026-12-16：CF 网关偶发 10~20 秒才回（实测 4 次里 1 次 20s 超时）；
   //   默认 15 秒超时会让首页直接「汇总失败 AbortError」。首页这条放宽到 25 秒。
-  api('/api/home' + (ACCT ? '?acct=' + q(ACCT) : ''), { timeout: 25000 })
+  api('/api/home' + (ACCT ? '?acct=' + q(ACCT) : ''),
+      { timeout: String(API || '').indexOf('158.178.244.142') >= 0 ? 9000 : 25000 })
     .then(function (j) {
       HOME.loading = false;
       if (!j || j.ok === false) {
