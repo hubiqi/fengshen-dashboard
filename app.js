@@ -581,10 +581,11 @@ function enterApp() {
   var _accP = loadAccounts().catch(function (e) {
     $('heroState').textContent = '后端不可用：' + e.message;
   });
+  // ★ 2026-12-21：前端访问只读服务器已有数据，不因为打开页面自动触发拉取/刷新平台
   if (_needAcct) {
-    _accP.then(function () { loadState(); loadAll(); requestRefresh(); });
+    _accP.then(function () { loadState(); loadAll(); });
   } else {
-    loadState(); loadAll(); requestRefresh();
+    loadState(); loadAll();
   }
   cliaBoot();          // 钉钉 CLI 授权提醒（后台跑，不挡首屏）
   // ★ 进入看板就要显示同步条。
@@ -3179,6 +3180,7 @@ function setView(v) {
   } else renderMng();
   updateChip();
   if (HOME.view === 'ops') updateFiltTxt();
+  try { window.scrollTo({top: 0, behavior: 'instant'}); } catch (e) { window.scrollTo(0, 0); }
 }
 
 /* ★★ 2026-12-15：顶栏状态胶囊（账号 · 时间）+ 点开原 hero 面板 */
@@ -6023,6 +6025,7 @@ var MODAL_BACK = null;
 function applyModal(html, onBack) {
   MODAL_BACK = (typeof onBack === 'function') ? onBack : null;
   var old = $('apModal');
+  var replacing = !!old;
   if (old) old.parentNode.removeChild(old);
   var d = document.createElement('div');
   d.id = 'apModal';
@@ -6032,7 +6035,9 @@ function applyModal(html, onBack) {
     '<div class="ap-body">' + html.body + '</div></div>';
   d.onclick = function (e) { if (e.target === d) closeApplyModal(); };
   document.body.appendChild(d);
-  document.body.classList.add('lock');
+  // ★ 2026-12-21：统一走 lockBody 计数（原来直接 classList.add/remove，
+  //   与 toolsView/hrView 的 lockBody 计数混用会互相打架，导致背景能滚或关不掉锁）。
+  if (!replacing) lockBody();
   return d;
 }
 
@@ -6068,13 +6073,15 @@ var AP_CD = {
   }
 };
 
-function closeApplyModal() {
+function closeApplyModal(opts) {
+  opts = opts || {};
   AP_CD.stop();
   AP_MODE = '';
   if (AP_REFRESH) AP_REFRESH.stop();
   var d = $('apModal');
-  if (d) d.parentNode.removeChild(d);
-  document.body.classList.remove('lock');
+  if (!d) return;
+  d.parentNode.removeChild(d);
+  unlockBody();
   if (MODAL_BACK) {
     var _bf = MODAL_BACK;
     MODAL_BACK = null;
@@ -7367,12 +7374,9 @@ function loadRt() {
   if (S.level !== 'agency') { $('rtPanel').hidden = true; return; }
   $('rtPanel').hidden = false;          // ★ 先显示面板，取不到数据也保留（并说明原因）
   var aq = ACCT ? '?acct=' + q(ACCT) : '';
-  // ★ 该接口要 2 秒以上，而 loadAll 是并发的：首次进来时它必然还没回来，
-  //   之后没有任何机制再取一次 —— 于是罗盘永远停在「暂时取不到」。
-  //   这里加一次延迟重取（并显示"加载中"），保证数据最终一定上屏。
+  // ★ 2026-12-21：只读服务器内存缓存（后台 _rt_warm_loop 预热），不再重复请求
   RT_PLAT = {}; RT_ERR = '';
   renderRt('loading');
-  setTimeout(function () { if (S.level === 'agency') fetchRt(); }, 2600);
   fetchRt();
 }
 
@@ -7676,6 +7680,11 @@ function renderPending(list) {
 
 function syncTick() {
   if (_syncPoll) { clearTimeout(_syncPoll); _syncPoll = null; }
+  // ★ 2026-12-21：页面不可见时停下来，别让手机后台标签页一直轮询
+  if (document.hidden) {
+    _syncPoll = setTimeout(syncTick, 5000);
+    return;
+  }
   api('/api/progress').then(function (j) {
     var p = (j && j.progress) || {};
     renderSync(p);
@@ -7686,7 +7695,7 @@ function syncTick() {
     renderPending((j && j.pending) || []);
     if (p.running) {
       _wasRunning = true;
-      _syncPoll = setTimeout(syncTick, 1200);
+      _syncPoll = setTimeout(syncTick, 2000);
     } else {
       // ★★★ 判定「有新数据入库」不能只看 running 的下降沿。
       //
@@ -8546,11 +8555,14 @@ var HR = {tab: 'staff', busy: false, data: null,
 var HR_STATUS = {'1': '在职', '2': '已离职', '3': '待入职', '4': '已拒绝'};
 
 function hrOpen() {
-  $('hrView').hidden = false;
-  lockBody();
+  var v = $('hrView');
+  if (!v) return;
+  var already = !v.hidden;
+  v.hidden = false;
+  if (!already) { lockBody(); uiPushLayer('hr'); }
   if (!HR.data) hrLoad(); else hrRender();
 }
-function hrClose() { $('hrView').hidden = true; unlockBody(); }
+function hrClose(opts) { opts = opts || {}; var v = $('hrView'); if (!v || v.hidden) return; v.hidden = true; unlockBody(); if (!opts.fromPop) uiPopLayer('hr'); }
 
 function hrNum(v, d) {
   if (v == null || v === '' || isNaN(v)) return '—';
@@ -9112,12 +9124,15 @@ function finSetYm(ym, reload) {
 }
 
 function finOpen() {
-  $('finView').hidden = false;
-  lockBody();
+  var v = $('finView');
+  if (!v) return;
+  var already = !v.hidden;
+  v.hidden = false;
+  if (!already) { lockBody(); uiPushLayer('fin'); }
   if (!FIN.ym) finSetYm(ymNow(), false);   // 默认本月
   if (!FIN.data) finLoad(); else finRender();
 }
-function finClose() { $('finView').hidden = true; unlockBody(); }
+function finClose(opts) { opts = opts || {}; var v = $('finView'); if (!v || v.hidden) return; v.hidden = true; unlockBody(); if (!opts.fromPop) uiPopLayer('fin'); }
 
 function finMoney(v) {
   if (v == null || isNaN(v)) return '—';
@@ -10330,6 +10345,44 @@ var TOOLS = {
   healthF: '', tgt: {}, tgtLoaded: false,
   vhId: '', vhData: null, vhErr: '', vhLoading: false
 };
+
+/* ★ 2026-12-21：统一层级（弹窗/工具页/整屏页）+ Android 返回键支持。
+   原来没有 history/popstate：打开详情后按手机返回会直接退出页面。 */
+var UI_STACK = [];
+function uiTop() { return UI_STACK.length ? UI_STACK[UI_STACK.length - 1] : ''; }
+function uiPushLayer(kind) {
+  if (uiTop() === kind) return;
+  UI_STACK.push(kind);
+  try { history.pushState({fs: 1, k: kind, n: UI_STACK.length}, ''); } catch (e) {}
+}
+function uiPopLayer(kind) {
+  if (uiTop() !== kind) return;
+  UI_STACK.pop();
+  try { history.back(); } catch (e) {}
+}
+function uiCloseTop(fromPop) {
+  var k = uiTop();
+  if (!k) return false;
+  if (fromPop) UI_STACK.pop();
+  if (k === 'tools') { toolsClose({fromPop: fromPop}); return true; }
+  if (k === 'hr') { hrClose({fromPop: fromPop}); return true; }
+  if (k === 'fin') { finClose({fromPop: fromPop}); return true; }
+  return false;
+}
+window.addEventListener('popstate', function () {
+  // 弹窗未入 history 栈：系统返回时优先关弹窗，避免把背后的整屏页一起带走
+  if ($('apModal')) { closeApplyModal(); return; }
+  if (UI_STACK.length) uiCloseTop(true);
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape') return;
+  if ($('apModal')) { closeApplyModal(); e.preventDefault(); return; }
+  var top = uiTop();
+  if (top === 'tools') { toolsClose(); e.preventDefault(); return; }
+  if (top === 'hr') { hrClose(); e.preventDefault(); return; }
+  if (top === 'fin') { finClose(); e.preventDefault(); return; }
+});
+try { history.replaceState({fs: 1, root: 1}, ''); } catch (e) {}
 var TOOLS_TITLES = {t0: '履约质量', rent: '物资租用', health: '健康证', vehicle: '车电审核', cap: '运力规模'};
 var TOOLS_URLS = {
   t0: '/api/t0', rent: '/api/ops/rent', health: '/api/ops/health',
@@ -10342,19 +10395,24 @@ function toolsOpen(tab) {
   tab = tab || 't0';
   var v = $('toolsView');
   if (!v) return;
+  var already = !v.hidden;
   v.hidden = false;
-  lockBody();
+  if (!already) lockBody();
   v.scrollTop = 0;
   TOOLS.tab = tab;
   TOOLS.vhId = '';
   toolsHydrate(tab);
   toolsPaint();
   if (!TOOLS.data[tab] || Date.now() - (TOOLS.at[tab] || 0) > 30000) toolsLoad(tab, false);
+  if (!already) uiPushLayer('tools');
 }
-function toolsClose() {
+function toolsClose(opts) {
+  opts = opts || {};
   var v = $('toolsView');
-  if (v) v.hidden = true;
+  if (!v || v.hidden) return;
+  v.hidden = true;
   unlockBody();
+  if (!opts.fromPop) uiPopLayer('tools');
 }
 function toolsTab(t) {
   if (TOOLS.tab === t && !TOOLS.vhId) return;
