@@ -6089,6 +6089,7 @@ function closeApplyModal(opts) {
   AP_MODE = '';
   AP_KIND = '';
   AP_KIND_DATA = {};
+  AP_COUNTS = null;
   if (AP_REFRESH) AP_REFRESH.stop();
   var d = $('apModal');
   if (!d) return;
@@ -6192,6 +6193,7 @@ function applyToolbarHtml(j) {
    （GET /api/apply/records，平台翻页 + 决策日志分类，后端缓存 90 秒）。 */
 var AP_KIND = '';          // '' | reject | leave | other
 var AP_KIND_DATA = {};     // {kind: data}
+var AP_COUNTS = null;      // 平台口径的今日 counts（点过任一分类后覆盖 state 的近似计数）
 
 function applyShowKind(kind) {
   AP_KIND = (AP_KIND === kind) ? '' : kind;
@@ -6206,6 +6208,7 @@ function applyShowKind(kind) {
       return;
     }
     AP_KIND_DATA[k] = r;
+    if (r.counts) AP_COUNTS = r.counts;
     if (AP_KIND === k && APPLY.data && $('apBody')) paintApplyModal(APPLY.data);
   }).catch(function () {
     if (box) box.innerHTML = '<div class="ap-empty">加载失败</div>';
@@ -6216,9 +6219,10 @@ function applyKindHtml(j) {
   if (!AP_KIND) return '';
   var tag = { reject: '拒绝', leave: '放过', other: '他人处理' }[AP_KIND] || AP_KIND;
   var data = AP_KIND_DATA[AP_KIND];
-  var head = '<div class="ap-sec">今日' + tag + '明细<em style="font-weight:400;color:#94a3b8">（' +
-    (data ? ('共 ' + (data.total || 0) + ' 条 · 显示 ' + (data.count || 0) + ' 条') : '同步中') +
-    ' · 再点一次按钮收起）</em></div>';
+  var head = '<div class="ap-sec">今日' + tag + '明细<em style="font-weight:400;color:#94a3b8">' +
+    (data ? ('（共 ' + (data.count || 0) + ' 条 · 显示 ' + ((data.rows || []).length) +
+             ((data.count || 0) > (data.rows || []).length ? ' 条' : '') + ' · 再点按钮收起）')
+          : '（同步中…）') + '</em></div>';
   if (!data) return head + '<div class="ap-sync">同步中…</div>' + modalSkel(6);
   var rows = data.rows || [];
   if (!rows.length) return head + '<div class="ap-empty">该类型今天暂无记录</div>';
@@ -6245,8 +6249,9 @@ function applyBodyHtml(j) {
   var enabled = !!(j.cfg && j.cfg.enabled);
   var td = j.today || {};
   var sum = '通过 ' + (td.approve || 0) + (td.fail ? ' · 失败 ' + td.fail : '');
-  var chips = apTypeChip('reject', '拒绝', td.reject) + apTypeChip('leave', '放过', td.leave) +
-              apTypeChip('other', '他人处理', td.other);
+  var cnt = AP_COUNTS || { reject: td.reject, leave: td.leave, other: td.other };
+  var chips = apTypeChip('reject', '拒绝', cnt.reject) + apTypeChip('leave', '放过', cnt.leave) +
+              apTypeChip('other', '他人处理', cnt.other);
   return (!enabled ? '<div class="ap-err" style="background:#fffbeb;color:#b45309">' +
       '⚠ 自动审批未开启 —— 下面的只是现状，不会真的执行</div>' : '') +
     (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
