@@ -6087,6 +6087,8 @@ function closeApplyModal(opts) {
   opts = opts || {};
   AP_CD.stop();
   AP_MODE = '';
+  AP_KIND = '';
+  AP_KIND_DATA = {};
   if (AP_REFRESH) AP_REFRESH.stop();
   var d = $('apModal');
   if (!d) return;
@@ -6185,21 +6187,74 @@ function applyToolbarHtml(j) {
     '</div>';
 }
 
+/* ★ 2026-12-24（用户「拒绝 500 · 放过 6 · 他人处理 1492 这里加个按钮选择这三种类型可以查看」）：
+   今日汇总的「拒绝 / 放过 / 他人处理」做成可点按钮，点后列出全天该类型明细
+   （GET /api/apply/records，平台翻页 + 决策日志分类，后端缓存 90 秒）。 */
+var AP_KIND = '';          // '' | reject | leave | other
+var AP_KIND_DATA = {};     // {kind: data}
+
+function applyShowKind(kind) {
+  AP_KIND = (AP_KIND === kind) ? '' : kind;
+  if (APPLY.data && $('apBody')) paintApplyModal(APPLY.data);
+  if (!AP_KIND) return;
+  var k = AP_KIND;
+  var box = $('apKindBox');
+  if (box) box.innerHTML = '<div class="ap-sync">同步中…</div>' + modalSkel(6);
+  applyApi('/records?kind=' + k + '&limit=300').then(function (r) {
+    if (!r || !r.ok) {
+      if (box) box.innerHTML = '<div class="ap-empty">加载失败：' + esc((r && (r.error || r.err)) || '未知') + '</div>';
+      return;
+    }
+    AP_KIND_DATA[k] = r;
+    if (AP_KIND === k && APPLY.data && $('apBody')) paintApplyModal(APPLY.data);
+  }).catch(function () {
+    if (box) box.innerHTML = '<div class="ap-empty">加载失败</div>';
+  });
+}
+
+function applyKindHtml(j) {
+  if (!AP_KIND) return '';
+  var tag = { reject: '拒绝', leave: '放过', other: '他人处理' }[AP_KIND] || AP_KIND;
+  var data = AP_KIND_DATA[AP_KIND];
+  var head = '<div class="ap-sec">今日' + tag + '明细<em style="font-weight:400;color:#94a3b8">（' +
+    (data ? ('共 ' + (data.total || 0) + ' 条 · 显示 ' + (data.count || 0) + ' 条') : '同步中') +
+    ' · 再点一次按钮收起）</em></div>';
+  if (!data) return head + '<div class="ap-sync">同步中…</div>' + modalSkel(6);
+  var rows = data.rows || [];
+  if (!rows.length) return head + '<div class="ap-empty">该类型今天暂无记录</div>';
+  return head + rows.map(function (x) {
+    var tagTxt, cls;
+    if (AP_KIND === 'reject') { tagTxt = '已拒绝'; cls = 'ap-no'; }
+    else if (AP_KIND === 'leave') { tagTxt = '放过'; cls = 'ap-skip'; }
+    else { tagTxt = (x.auditor === '系统' ? '系统放行' : ((x.auditor || '他人') + ' 处理')); cls = 'ap-other'; }
+    var facts = [String(x.applyTime || '').slice(5, 16), x.applyReason || '',
+                 (x.bo != null ? ('背单 ' + x.bo) : '')].filter(Boolean);
+    return '<div class="ap-item"><div class="ap-i1"><b>' + esc(x.knight || '—') + '</b>' +
+      '<em>' + esc(x.type || '') + '</em><span class="' + cls + '">' + esc(tagTxt) + '</span></div>' +
+      '<div class="ap-i2"><b class="ap-facts">' + esc(facts.join(' · ')) + '</b>' +
+      (x.reason ? ' ｜ ' + esc(x.reason) : '') + '</div></div>';
+  }).join('');
+}
+
+function apTypeChip(kind, label, n) {
+  return '<button class="ap-type' + (AP_KIND === kind ? ' on' : '') +
+    '" onclick="applyShowKind(\'' + kind + '\')">' + label + ' ' + (n || 0) + '</button>';
+}
+
 function applyBodyHtml(j) {
   var enabled = !!(j.cfg && j.cfg.enabled);
   var td = j.today || {};
-  // ★ 2026-12-10：通过/拒绝只算我们自己的；别人（系统超时、插件、其他调度）
-  //   处理的单独列一个数，否则「通过 0」看着像什么都没发生。
-  var sum = '通过 ' + (td.approve || 0) + ' · 拒绝 ' + (td.reject || 0) +
-            ' · 放过 ' + (td.leave || 0) +
-            (td.fail ? ' · 失败 ' + td.fail : '') +
-            (td.other ? ' · 他人处理 ' + td.other : '');
+  var sum = '通过 ' + (td.approve || 0) + (td.fail ? ' · 失败 ' + td.fail : '');
+  var chips = apTypeChip('reject', '拒绝', td.reject) + apTypeChip('leave', '放过', td.leave) +
+              apTypeChip('other', '他人处理', td.other);
   return (!enabled ? '<div class="ap-err" style="background:#fffbeb;color:#b45309">' +
       '⚠ 自动审批未开启 —— 下面的只是现状，不会真的执行</div>' : '') +
     (j.err ? '<div class="ap-err">取数告警：' + esc(j.err) + '</div>' : '') +
     '<div class="ap-sec">待审批 ' + (j.pending || 0) + ' 单<em style="font-weight:400;color:#94a3b8">（仅前 60 条）</em></div>' +
     (applyPlanHtml(j) || '<div class="ap-empty">暂无待审批</div>') +
-    '<div class="ap-sec">今日 ' + esc(sum) + '</div>' +
+    '<div class="ap-sec">今日 <span class="ap-types">' + chips + '</span>' +
+      '<em style="font-weight:400;color:#94a3b8"> · ' + esc(sum) + '</em></div>' +
+    '<div id="apKindBox">' + applyKindHtml(j) + '</div>' +
     '<div class="ap-sec">最近处理</div>' + applyRecentHtml(j);
 }
 
