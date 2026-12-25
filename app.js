@@ -6890,11 +6890,14 @@ function mtrRateCard(m, name, cur, tgtv, higher, tol, t, y, dp, extra) {
 function dashPickSite(list, key, low) {
   var best = null, val = null;
   for (var i = 0; i < list.length; i++) {
+    // 单量太少的站点（凌晨/新站）比率波动大，不参与「最差」评选，免得误导
+    if (key !== 'orders' && (list[i].orders || 0) < 30) continue;
     var v = list[i][key];
     if (v == null || !isFinite(v)) continue;
     if (val === null || (low ? v < val : v > val)) { val = v; best = list[i]; }
   }
-  return (best && val != null) ? { name: shortArea(best.name || ''), v: val } : null;
+  if (!best || val == null) return null;
+  return { name: shortArea(best.name || '').replace(/-UB$/, ''), v: val };
 }
 
 function dashSiteWorst() {
