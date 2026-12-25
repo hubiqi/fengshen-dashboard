@@ -4935,6 +4935,13 @@ function pwaSyncWidget() {
       leave: a.leave || 0,
       other: a.other || 0,
       pending: (typeof pend === 'number' ? pend : 0),
+      sites: (((ATT.data && ATT.data.sites) || []).filter(function (x) { return x && x.scheduled; })
+        .sort(function (x, y) { return (y.notOnline || 0) - (x.notOnline || 0); })
+        .slice(0, 12).map(function (x) {
+          return { name: shortArea ? shortArea(x.name) : (x.name || ''),
+                   scheduled: x.scheduled || 0, online: x.online || 0,
+                   attend: x.attend || 0, notOnline: x.notOnline || 0 };
+        })),
       api: API || location.origin,
       apiKey: APIKEY || '',
       acct: ACCT || ''
