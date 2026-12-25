@@ -4911,6 +4911,37 @@ function applyWindowsText(cfg) {
   return ws.map(function (w) { return w.start + '-' + w.end; }).join(' / ');
 }
 
+/* ★ 2026-12-25：Android 原生壳（TWA/WebView 壳）小组件同步。
+   PWA 在原生壳里运行时，把当前出勤 + 审批快照通过 JS 桥推给原生层，
+   原生 AppWidgetProvider 立即刷新桌面小组件（同时把接口地址/密钥留给
+   原生 WorkManager 后台定时拉 /api/widget）。浏览器里 window.AndroidWidget 不存在，直接跳过。 */
+function pwaSyncWidget() {
+  try {
+    var w = window.AndroidWidget;
+    if (!w || typeof w.sync !== 'function') return;
+    var s = (ATT.data && ATT.data.sum) || {};
+    var p = (ATT.data && ATT.data.period) || {};
+    var a = (APPLY.data && APPLY.data.today) || {};
+    var pend = APPLY.data ? APPLY.data.pending : 0;
+    w.sync(JSON.stringify({
+      at: Math.floor(Date.now() / 1000),
+      period: p.name || '',
+      scheduled: s.scheduled || 0,
+      online: s.online || 0,
+      attend: s.attend || 0,
+      notOnline: s.notOnline || 0,
+      onRate: s.scheduled ? Math.round(s.online * 1000 / s.scheduled) / 10 : null,
+      reject: a.reject || 0,
+      leave: a.leave || 0,
+      other: a.other || 0,
+      pending: (typeof pend === 'number' ? pend : 0),
+      api: API || location.origin,
+      apiKey: APIKEY || '',
+      acct: ACCT || ''
+    }));
+  } catch (e) {}
+}
+
 function loadApply(force) {
   if (APPLY.loading) return;
   APPLY.loading = true;
@@ -4923,6 +4954,7 @@ function loadApply(force) {
     APPLY.data = j;
     swrSet('apply', j);
     renderApplyCard();
+    pwaSyncWidget();
   }).catch(function () {
     APPLY.loading = false;
   });
@@ -4953,6 +4985,7 @@ function loadAtt(force) {
     ATT.data = j;
     swrSet('att', j);
     renderAttCard();
+    pwaSyncWidget();
     var body = $('attBody');
     if (body) paintAtt(body);
   }).catch(function () { ATT.loading = false; });
@@ -6309,6 +6342,7 @@ function openApply() {
   applyApi('?preview=1').then(function (j) {
     APPLY.data = j;
     renderApplyCard();
+    pwaSyncWidget();
     if (AP_MODE !== 'detail') return;     // 用户已经切到设置 / 关掉了
     if (!$('apBody')) {
       applyModal({
