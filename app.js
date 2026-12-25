@@ -6884,6 +6884,39 @@ function mtrRateCard(m, name, cur, tgtv, higher, tol, t, y, dp, extra) {
   };
 }
 
+
+/* ★ 2026-12-25（用户「把商圈片明细也直接在这个卡片中显示」）：
+   每个指标挑出最差/最低/最高的站点，直接写在卡片副标题下面，一眼看出谁拖后腿。 */
+function dashPickSite(list, key, low) {
+  var best = null, val = null;
+  for (var i = 0; i < list.length; i++) {
+    var v = list[i][key];
+    if (v == null || !isFinite(v)) continue;
+    if (val === null || (low ? v < val : v > val)) { val = v; best = list[i]; }
+  }
+  return (best && val != null) ? { name: shortArea(best.name || ''), v: val } : null;
+}
+
+function dashSiteWorst() {
+  var list = (HOME.data && HOME.data.sites) || [];
+  var o = {};
+  if (!list.length) return o;
+  var p;
+  p = dashPickSite(list, 't8', true);
+  if (p) o.t8 = '最差 ' + p.name + ' ' + (p.v * 100).toFixed(1) + '%';
+  p = dashPickSite(list, 'likt', true);
+  if (p) o.likt = '最差 ' + p.name + ' ' + (p.v * 100).toFixed(2) + '%';
+  p = dashPickSite(list, 'dissat', false);
+  if (p && p.v > 0) o.dissat = '最高 ' + p.name + ' ' + (p.v * 100).toFixed(2) + '%';
+  p = dashPickSite(list, 'eff', true);
+  if (p) o.eff = '最低 ' + p.name + ' ' + p.v.toFixed(1) + ' 单/人';
+  p = dashPickSite(list, 'duration', false);
+  if (p) o.dur = '最慢 ' + p.name + ' ' + p.v.toFixed(0) + ' 秒';
+  p = dashPickSite(list, 'orders', true);
+  if (p) o.orders = '单量最少 ' + p.name + ' ' + fmtNumShort(p.v) + ' 单';
+  return o;
+}
+
 function renderDashMain(j) {
   var host = $('dashMain');
   if (!host) return;
@@ -6929,6 +6962,9 @@ function renderDashMain(j) {
     spark: mtrSpark('dur', t, y)
   });
 
+  var worst = dashSiteWorst();
+  cards.forEach(function (c) { c.site = (c.m && worst[c.m]) || ''; });
+
   var html = '';
   cards.forEach(function (c) {
     var pick = c.m ? ' onclick="dashPick(\'' + c.m + '\')" style="cursor:pointer"' : '';
@@ -6942,6 +6978,7 @@ function renderDashMain(j) {
         '<span class="mtr-pill">' + c.pill + '</span></div>' +
       '<div class="mtr-val">' + c.val + '<span class="mtr-unit">' + c.unit + '</span></div>' +
       '<div class="mtr-sub">' + esc(c.sub) + '</div>' +
+      (c.site ? '<div class="mtr-site">' + esc(c.site) + '</div>' : '') +
       c.spark + '</div>';
   });
 
