@@ -5,8 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6feb">
 <title>看板</title>
-<link rel="stylesheet" href="style.css?v=43a2f4fc6143c1f4">
-<link rel="stylesheet" href="todo.css?v=43a2f4fc6143c1f4">
+<!-- ★ 2026-12-25：PWA（可安装到桌面/手机主屏，离线也能打开外壳） -->
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="风神看板">
+<link rel="stylesheet" href="style.css?v=43a2f4fca5ebcdeb">
+<link rel="stylesheet" href="todo.css?v=43a2f4fca5ebcdeb">
 <style>
 /* ★ 2026-12-10（用户「功能模块放运营」）：人力资源 / 财务 / 排班 三个入口
    只在运营页露出来 —— 首页是看板，不该出现「去哪操作」。 */
@@ -49,6 +57,7 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
   <!-- ★ 2026-12-18（用户「把立即更新按钮放到最上面，只要保留蓝色的」）：原来黑底浮条盖住
        「结果指标」标题，现在挪进顶栏，只留一颗蓝色「立即更新」按钮；有新数据才出现。 -->
   <button id="newDataBtn" class="newdata-btn" hidden>立即更新</button>
+  <button id="pwaBtn" class="newdata-btn" hidden onclick="pwaInstall()">安装应用</button>
   <button class="top-chip" id="chipBtn" onclick="toggleHeroSheet()">
     <i class="dot" id="chipDot"></i><span id="chipTxt">加载中…</span>
   </button>
@@ -493,8 +502,48 @@ body.view-home #btnHr,body.view-home #btnFin,body.view-home #btnSched{display:no
   </div>
 </div>
 
-<script src="html2canvas.min.js?v=43a2f4fc6143c1f4"></script>
-<script src="export_img.js?v=43a2f4fc6143c1f4"></script>
-<script src="app.js?v=43a2f4fc6143c1f4"></script>
+<script src="html2canvas.min.js?v=43a2f4fca5ebcdeb"></script>
+<script src="export_img.js?v=43a2f4fca5ebcdeb"></script>
+<script src="app.js?v=43a2f4fca5ebcdeb"></script>
+<script>
+/* PWA：注册 Service Worker + 安装入口（beforeinstallprompt / iOS 引导） */
+(function () {
+  var dp = null;
+  function btn() { return document.getElementById('pwaBtn'); }
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+           window.navigator.standalone === true;
+  }
+  window.pwaInstall = function () {
+    if (dp) {
+      dp.prompt();
+      if (dp.userChoice && dp.userChoice.then) dp.userChoice.then(function () {
+        dp = null; if (btn()) btn().hidden = true;
+      });
+      return;
+    }
+    // iOS Safari 没有 beforeinstallprompt：给一句引导
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
+      alert('iPhone / iPad：点底部「分享」按钮 →「添加到主屏幕」，即可像 App 一样打开看板。');
+    }
+  };
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); dp = e;
+    if (btn() && !isStandalone()) btn().hidden = false;
+  });
+  window.addEventListener('appinstalled', function () {
+    dp = null; if (btn()) btn().hidden = true;
+  });
+  // iOS 无安装事件：直接露按钮（点开给引导）；已独立窗口打开则不露
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !isStandalone()) {
+    var b = btn(); if (b) b.hidden = false;
+  }
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+})();
+</script>
 </body>
 </html>
