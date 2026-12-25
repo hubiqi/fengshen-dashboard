@@ -4942,6 +4942,7 @@ function pwaSyncWidget() {
                    scheduled: x.scheduled || 0, online: x.online || 0,
                    attend: x.attend || 0, notOnline: x.notOnline || 0 };
         })),
+      tgt: (typeof dashTgt === 'function' ? dashTgt() : null),
       api: API || location.origin,
       apiKey: APIKEY || '',
       acct: ACCT || ''
