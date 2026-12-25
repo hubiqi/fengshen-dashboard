@@ -4979,17 +4979,20 @@ function renderAttCard() {
     return;
   }
   var s = j.sum || {}, p = j.period || {};
-  var rate = s.rate == null ? '—' : s.rate + '%';
+  // ★ 2026-12-25（用户「出勤:改成显示在线率」）：首页出勤卡主数值改看在线率
+  //   （在线 ÷ 实排），出勤率退到副标题里，两率口径与明细页一致。
+  var onRate = s.scheduled ? (s.online * 100 / s.scheduled) : null;
+  var rate = onRate == null ? '—' : onRate.toFixed(1) + '%';
   var exc = s.exception || 0, noOn = s.notOnline || 0;
-  var rn = Number(s.rate) || 0;
+  var rn = Number(onRate) || 0;
   var cls = rn >= 85 ? 'ok' : (rn >= 50 ? 'warn' : 'bad');
   var pill = rn >= 85 ? '正常' : (rn >= 50 ? '关注' : '偏低');
   box.innerHTML = '<div class="mtr-card ops ' + cls + '">' +
     '<div class="mtr-top"><span class="mtr-name">出勤</span>' +
       '<span class="mtr-pill">' + pill + '</span></div>' +
-    '<div class="mtr-val">' + rate + '<span class="mtr-unit">出勤率</span></div>' +
+    '<div class="mtr-val">' + rate + '<span class="mtr-unit">在线率</span></div>' +
     '<div class="mtr-sub">在线 ' + (s.online || 0) + ' / 实排 ' + (s.scheduled || 0) +
-      ' · 未在线 ' + noOn + ' · 已出勤 ' + (s.attend || 0) + '</div>' +
+      ' · 未在线 ' + noOn + ' · 出勤率 ' + (s.rate == null ? '—' : s.rate + '%') + '</div>' +
     '<div class="mtr-ft"><span>' + esc(p.name || '') + ' · 实时</span>' +
       '<span class="lnk" onclick="openAtt()">明细 ›</span></div></div>';
 }
