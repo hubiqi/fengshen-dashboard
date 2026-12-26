@@ -6911,7 +6911,7 @@ function dashSiteWorst() {
   o.dissat = (ds.length && ds[0].v > 0) ? dashSiteTxt('最高', ds, 2) : '各站 0.00%';
   o.eff = dashSiteTxt('最低', dashSiteList(list, 'eff', true), 1, '单');
   o.dur = dashSiteTxt('最慢', dashSiteList(list, 'duration', false), 0, 's');
-  o.orders = dashSiteTxt('最少', dashSiteList(list, 'orders', true), 0, '单', true);
+  o.orders = dashSiteTxt('最少', dashSiteList(list, 'orders', true), 0, '', true);
   return o;
 }
 
