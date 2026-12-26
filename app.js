@@ -6887,37 +6887,40 @@ function mtrRateCard(m, name, cur, tgtv, higher, tol, t, y, dp, extra) {
 
 /* ★ 2026-12-25（用户「把商圈片明细也直接在这个卡片中显示」）：
    每个指标挑出最差/最低/最高的站点，直接写在卡片副标题下面，一眼看出谁拖后腿。 */
-function dashPickSite(list, key, low) {
-  var best = null, val = null;
+function dashSiteList(list, key, low, n) {
+  // 按「差 → 好」排，取前 n 个（任何有单的站点都参与，凌晨只有几单也照样显示）
+  var arr = [];
   for (var i = 0; i < list.length; i++) {
-    // 单量太少的站点（凌晨/新站）比率波动大，不参与「最差」评选，免得误导
-    if (key !== 'orders' && (list[i].orders || 0) < 30) continue;
     var v = list[i][key];
     if (v == null || !isFinite(v)) continue;
-    if (val === null || (low ? v < val : v > val)) { val = v; best = list[i]; }
+    if ((list[i].orders || 0) <= 0) continue;
+    arr.push({ name: shortArea(list[i].name || '').replace(/-UB$/, ''), v: v,
+               orders: list[i].orders || 0, riders: list[i].riders || 0 });
   }
-  if (!best || val == null) return null;
-  return { name: shortArea(best.name || '').replace(/-UB$/, ''), v: val };
+  arr.sort(function (x, y) { return low ? (x.v - y.v) : (y.v - x.v); });
+  return arr.slice(0, n || 3);
 }
 
 function dashSiteWorst() {
   var list = (HOME.data && HOME.data.sites) || [];
   var o = {};
   if (!list.length) return o;
-  var p;
-  p = dashPickSite(list, 't8', true);
-  if (p) o.t8 = '最差 ' + p.name + ' ' + (p.v * 100).toFixed(1) + '%';
-  p = dashPickSite(list, 'likt', true);
-  if (p) o.likt = '最差 ' + p.name + ' ' + (p.v * 100).toFixed(2) + '%';
-  p = dashPickSite(list, 'dissat', false);
-  if (p && p.v > 0) o.dissat = '最高 ' + p.name + ' ' + (p.v * 100).toFixed(2) + '%';
-  p = dashPickSite(list, 'eff', true);
-  if (p) o.eff = '最低 ' + p.name + ' ' + p.v.toFixed(1) + ' 单/人';
-  p = dashPickSite(list, 'duration', false);
-  if (p) o.dur = '最慢 ' + p.name + ' ' + p.v.toFixed(0) + ' 秒';
-  p = dashPickSite(list, 'orders', true);
-  if (p) o.orders = '单量最少 ' + p.name + ' ' + fmtNumShort(p.v) + ' 单';
+  o.t8 = dashSiteTxt('最差', dashSiteList(list, 't8', true), 1);
+  o.likt = dashSiteTxt('最差', dashSiteList(list, 'likt', true), 2);
+  var ds = dashSiteList(list, 'dissat', false);
+  o.dissat = (ds.length && ds[0].v > 0) ? dashSiteTxt('最高', ds, 2) : '各站 0.00%';
+  o.eff = dashSiteTxt('最低', dashSiteList(list, 'eff', true), 1);
+  o.dur = dashSiteTxt('最慢', dashSiteList(list, 'duration', false), 0, 's');
+  o.orders = dashSiteTxt('最少', dashSiteList(list, 'orders', true), 0, '单', true);
   return o;
+}
+
+function dashSiteTxt(prefix, arr, dp, suffix, raw) {
+  if (!arr || !arr.length) return '';
+  suffix = suffix || (raw ? '' : '%');
+  return prefix + ' ' + arr.map(function (x) {
+    return x.name + (raw ? fmtNumShort(x.v) : x.v.toFixed(dp)) + suffix;
+  }).join(' ');
 }
 
 function renderDashMain(j) {
