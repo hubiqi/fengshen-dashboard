@@ -6909,7 +6909,7 @@ function dashSiteWorst() {
   o.likt = dashSiteTxt('最差', dashSiteList(list, 'likt', true), 2);
   var ds = dashSiteList(list, 'dissat', false);
   o.dissat = (ds.length && ds[0].v > 0) ? dashSiteTxt('最高', ds, 2) : '各站 0.00%';
-  o.eff = dashSiteTxt('最低', dashSiteList(list, 'eff', true), 1);
+  o.eff = dashSiteTxt('最低', dashSiteList(list, 'eff', true), 1, '单');
   o.dur = dashSiteTxt('最慢', dashSiteList(list, 'duration', false), 0, 's');
   o.orders = dashSiteTxt('最少', dashSiteList(list, 'orders', true), 0, '单', true);
   return o;
@@ -6917,7 +6917,7 @@ function dashSiteWorst() {
 
 function dashSiteTxt(prefix, arr, dp, suffix, raw) {
   if (!arr || !arr.length) return '';
-  suffix = suffix || (raw ? '' : '%');
+  if (suffix == null) suffix = raw ? '' : '%';
   return prefix + ' ' + arr.map(function (x) {
     return x.name + (raw ? fmtNumShort(x.v) : x.v.toFixed(dp)) + suffix;
   }).join(' ');
