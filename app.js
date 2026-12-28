@@ -6905,21 +6905,25 @@ function dashSiteWorst() {
   var list = (HOME.data && HOME.data.sites) || [];
   var o = {};
   if (!list.length) return o;
-  o.t8 = dashSiteTxt('最差', dashSiteList(list, 't8', true), 1);
-  o.likt = dashSiteTxt('最差', dashSiteList(list, 'likt', true), 2);
+  /* ★ 站点级 t8/likt/dissat 是 0~1 的小数，展示要 ×100（2026-12-28 修：之前直接 toFixed 成了「1.0%」） */
+  var P100 = { scale: 100 };
+  o.t8 = dashSiteTxt('最差', dashSiteList(list, 't8', true), 1, '%', P100);
+  o.likt = dashSiteTxt('最差', dashSiteList(list, 'likt', true), 2, '%', P100);
   var ds = dashSiteList(list, 'dissat', false);
-  o.dissat = (ds.length && ds[0].v > 0) ? dashSiteTxt('最高', ds, 2) : '各站 0.00%';
-  o.eff = dashSiteTxt('最低', dashSiteList(list, 'eff', true), 1, '单');
-  o.dur = dashSiteTxt('最慢', dashSiteList(list, 'duration', false), 0, 's');
-  o.orders = dashSiteTxt('最少', dashSiteList(list, 'orders', true), 0, '', true);
+  o.dissat = (ds.length && ds[0].v > 0) ? dashSiteTxt('最高', ds, 2, '%', P100) : '各站 0.00%';
+  o.eff = dashSiteTxt('最低', dashSiteList(list, 'eff', true), 1, '单', {});
+  o.dur = dashSiteTxt('最慢', dashSiteList(list, 'duration', false), 0, 's', {});
+  o.orders = dashSiteTxt('最少', dashSiteList(list, 'orders', true), 0, '', { raw: true });
   return o;
 }
 
-function dashSiteTxt(prefix, arr, dp, suffix, raw) {
+function dashSiteTxt(prefix, arr, dp, suffix, opts) {
   if (!arr || !arr.length) return '';
-  if (suffix == null) suffix = raw ? '' : '%';
+  opts = opts || {};
+  var scale = opts.scale == null ? 1 : opts.scale;
   return prefix + ' ' + arr.map(function (x) {
-    return x.name + (raw ? fmtNumShort(x.v) : x.v.toFixed(dp)) + suffix;
+    var v = x.v * scale;
+    return x.name + (opts.raw ? fmtNumShort(v) : v.toFixed(dp)) + suffix;
   }).join(' ');
 }
 
