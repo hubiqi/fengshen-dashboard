@@ -1,6 +1,13 @@
 {
  "versions": [
   {
+   "version": "58.3.86",
+   "entry": "v/58.3.86/assets/index-DpvE-AlK.js",
+   "css": "v/58.3.86/assets/index-SgcNJQPd.css",
+   "date": "2026-12-29",
+   "notes": "限制 fengshen_logs 体积（超 150KB 丢 detail、再超截到 40 条），避免日志把 localStorage 撑满导致历史出勤缓存写不进"
+  },
+  {
    "version": "58.3.85",
    "entry": "v/58.3.85/assets/index-DpvE-AlK.js",
    "css": "v/58.3.85/assets/index-SgcNJQPd.css",
