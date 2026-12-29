@@ -1,6 +1,13 @@
 {
  "versions": [
   {
+   "version": "58.3.85",
+   "entry": "v/58.3.85/assets/index-DpvE-AlK.js",
+   "css": "v/58.3.85/assets/index-SgcNJQPd.css",
+   "date": "2026-12-29",
+   "notes": "修复排班缓存清理条件写反导致 localStorage 被 10MB 旧缓存占满（历史出勤缓存写不进、一直同步中/无数据）；历史页全失败时显示具体错误"
+  },
+  {
    "version": "58.3.84",
    "entry": "v/58.3.84/assets/index-DpvE-AlK.js",
    "css": "v/58.3.84/assets/index-SgcNJQPd.css",
