@@ -4905,9 +4905,15 @@ function applyApi(path, body) {
 
 function applyWindowsText(cfg) {
   // ★ 2026-12-09：时段已合并，只认 customPeriods（windows 只是旧配置兼容）
+  var t = applyTempCtrlActive(cfg);
+  if (t) {
+    // ★ 2027-01-01：临时管控期间，其他时段已冻结，直接显示临时时段
+    return '⏳临时管控 ' + t.start + '-' + t.end + '（其他时段冻结）';
+  }
   var ws = ((cfg && cfg.customPeriods) || []).length
     ? cfg.customPeriods : ((cfg && cfg.windows) || []);
   if (!ws.length) return '未设时段 · 全天';
+  ws = ws.slice().sort(function (a, b) { return String(a.start || '').localeCompare(String(b.start || '')); });
   return ws.map(function (w) { return w.start + '-' + w.end; }).join(' / ');
 }
 
@@ -6408,6 +6414,72 @@ function applyCfgCacheSave(j) {
   } catch (e) { /* 配额满了就算了 */ }
 }
 
+/* ═══════════ 临时管控（2027-01-01，用户要求）═══════════
+   点 5/10/15/20 分钟 → 立即生成 T0~T0+n 的时段，期间【冻结】其他自定义时段，
+   到点自动恢复原来的时段（后端 tempCtrl 只管有效期，原 customPeriods 不动）。 */
+function applyTempCtrlActive(cfg) {
+  var t = cfg && cfg.tempCtrl;
+  if (!t || typeof t !== 'object') return null;
+  if (Number(t.until || 0) * 1000 <= Date.now()) return null;
+  return t;
+}
+
+function applyTempCtrlHtml(cfg) {
+  var t = applyTempCtrlActive(cfg);
+  var head = '<div class="ap-sec">临时管控<em style="font-weight:400;color:#94a3b8">' +
+    '立即生效 · 冻结其他时段 · 到点自动恢复</em></div>';
+  if (t) {
+    return head + '<div class="ap-temp-on" id="apTempOn">⏳ 管控中 ' + esc(t.start) + '–' + esc(t.end) +
+      ' · <span id="apTempLeft" data-until="' + Number(t.until || 0) + '">剩余 ' +
+      Math.max(1, Math.ceil((Number(t.until || 0) * 1000 - Date.now()) / 60000)) + ' 分钟</span>' +
+      ' · 其他时段已冻结' +
+      '<button class="ap-btn ghost" onclick="applyTempCtrlClear()">立即结束</button></div>';
+  }
+  var b = '';
+  [5, 10, 15, 20].forEach(function (m) {
+    b += '<button class="ap-btn ap-temp-b" onclick="applyTempCtrl(' + m + ')">' + m + ' 分钟</button>';
+  });
+  return head + '<div class="ap-temp-row">' + b + '</div>';
+}
+
+function applyTempCtrl(mins) {
+  applyApi('/tempctrl', { minutes: mins, _acct: ACCT }).then(function (r) {
+    if (!r || r.ok === false) {
+      toast((r && (r.err || r.error)) || '开启临时管控失败');
+      return;
+    }
+    toast(r.msg || ('临时管控 ' + mins + ' 分钟'));
+    applyApi('?cfgonly=1').then(function (j) {
+      if (j && j.ok !== false) { applyCfgCacheSave(j); applyCfgPaint(j); }
+    });
+    if (typeof loadApply === 'function') { try { loadApply(1); } catch (e) {} }
+  }).catch(function () { toast('开启临时管控失败'); });
+}
+
+function applyTempCtrlClear() {
+  applyApi('/tempctrl/clear', { _acct: ACCT }).then(function (r) {
+    if (!r || r.ok === false) { toast((r && (r.err || r.error)) || '结束失败'); return; }
+    toast('已结束临时管控，恢复原时段');
+    applyApi('?cfgonly=1').then(function (j) {
+      if (j && j.ok !== false) { applyCfgCacheSave(j); applyCfgPaint(j); }
+    });
+    if (typeof loadApply === 'function') { try { loadApply(1); } catch (e) {} }
+  }).catch(function () { toast('结束失败'); });
+}
+
+/* 倒计时刷新（弹窗开着时每 15 秒更新「剩余 N 分钟」） */
+function applyTempTick() {
+  var el = $('apTempLeft');
+  if (!el) return;
+  var until = Number(el.getAttribute('data-until') || 0) * 1000;
+  var left = Math.ceil((until - Date.now()) / 60000);
+  if (left <= 0) { applyTempCtrlClear(); return; }
+  el.textContent = '剩余 ' + left + ' 分钟';
+}
+if (typeof window !== 'undefined' && !window.__apTempTimer) {
+  window.__apTempTimer = setInterval(applyTempTick, 15000);
+}
+
 function applyCfgPaint(j) {
   var host = $('apCfgBody');
   if (!host) return;              // 用户已经关掉了
@@ -6427,7 +6499,11 @@ function applyCfgPaint(j) {
         '<span>—</span><input type="time" class="ap-we" value="' + esc(w.end) + '">' +
         '<button class="ap-del" onclick="this.parentNode.remove()">删</button></div>';
     }).join('');
-    var cps = (cfg.customPeriods || []).map(function (w) {
+    // ★ 2027-01-01（用户「这个自定义时段你好歹排个序」）：按开始时间升序显示
+    var _cpsSorted = (cfg.customPeriods || []).slice().sort(function (a, b) {
+      return String(a.start || '').localeCompare(String(b.start || ''));
+    });
+    var cps = _cpsSorted.map(function (w) {
       return '<div class="ap-win">' +
         '<input type="time" class="ap-cps" value="' + esc(w.start) + '">' +
         '<span>—</span><input type="time" class="ap-cpe" value="' + esc(w.end) + '">' +
@@ -6437,6 +6513,7 @@ function applyCfgPaint(j) {
     var host = $('apCfgBody');
     if (!host) return;              // 用户已经关掉了
     host.innerHTML =
+        applyTempCtrlHtml(cfg) +
         '<div class="ap-sec">管控站点<em style="font-weight:400;color:#94a3b8">不选 = 全部站点</em></div>' +
         '<div id="apSites" class="ap-sites">' + applySitesHtml(cfg.sites) + '</div>' +
         '<div style="margin:2px 0 4px"><button class="ap-btn ghost" onclick="applySitesPick(true)">全选</button>' +
@@ -6585,6 +6662,8 @@ function applySaveCfg() {
         ' 与 ' + cps[j].start + '-' + cps[j].end); return; }
     }
   }
+  // ★ 2027-01-01：保存前按开始时间排序（后端也会排）
+  cps.sort(function (a, b) { return String(a.start).localeCompare(String(b.start)); });
   var sites = [];
   document.querySelectorAll('#apSites input[type=checkbox]').forEach(function (b) {
     if (b.checked) sites.push(Number(b.value));

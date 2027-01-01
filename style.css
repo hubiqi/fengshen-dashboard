@@ -1259,6 +1259,12 @@ body.lock{overflow:hidden}
 .ap-site input:checked ~ span{color:#1d4ed8;font-weight:600}
 .ap-site:has(input:checked){background:#eff6ff;border-color:#bfdbfe}
 .ap-sec:first-child{margin-top:4px}
+/* ★ 2027-01-01 临时管控（5/10/15/20 分钟） */
+.ap-temp-row{display:flex;gap:8px;margin-bottom:6px}
+.ap-temp-row .ap-btn{flex:1;min-width:0;padding:9px 4px;font-size:13px;font-weight:600}
+.ap-temp-on{display:flex;align-items:center;flex-wrap:wrap;gap:6px;background:#fff7ed;border:1px solid #fdba74;
+  color:#9a3412;border-radius:10px;padding:9px 10px;font-size:13px;font-weight:600;margin-bottom:6px}
+.ap-temp-on .ap-btn{margin-left:auto;flex:0 0 auto;min-width:0;padding:6px 10px;font-size:12px}
 .ap-item{padding:9px 0;border-bottom:1px solid #f1f5f9}
 .ap-i1{display:flex;align-items:center;gap:8px;font-size:13px;color:#0f172a}
 .ap-i1 b{font-weight:600}
